@@ -1,0 +1,1050 @@
+<!doctype html>
+<html lang="ko" data-mode="reader">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<title>staging과 production 나누기</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap">
+<style id="deckcss">
+/* VOICE work: 조별 학습 발표 자료, 강의실 화면에 띄우는 덱
+   IDEA 배포 파이프라인 화면: 환경마다 색(dev 남색, staging 주황, production 초록), 멈춰 세우는 자리는 노란 게이트
+   PICTURE 슬라이드마다 직접 눌러 보는 장치(파이프라인 시뮬레이터, ENV 배너 스위치, 승인 화면 모형, 퀴즈)
+   COLOUR 흰 바탕 #FBFBF9, 먹색 #15181F, 환경 3색 + 게이트 노랑
+   TYPE 한글은 전부 Noto Sans KR, 영문 코드 줄만 JetBrains Mono
+   LAYOUT 1280x720 캔버스를 화면에 맞춰 축소·확대, 아래에 진행 막대, 노트·발표자 보기는 캔버스 밖 */
+:root{color-scheme:light;--bg:#FBFBF9;--ink:#15181F;--sub:#4A5160;--line:#D9DCE2;--panel:#F0F1F4;--dark:#15181F;--dev:#4357C9;--stg:#C9561A;--prd:#11784F;--gate:#F4C430;--bad:#B9302A;--good:#11784F;--kr:'Noto Sans KR',sans-serif;--mono:'JetBrains Mono',Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:#23262E;color:var(--ink);font-family:var(--kr);word-break:keep-all;overflow:hidden}
+button{font-family:var(--kr);word-break:keep-all}
+p,li,h1,h2,h3,td,th,span,div{word-break:keep-all}
+#app{height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto}
+#stage{position:relative;overflow:hidden;grid-column:1;grid-row:1}
+#canvas{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform:translate(-50%,-50%) scale(var(--s,1));box-shadow:0 10px 40px rgba(0,0,0,.35);background:var(--bg)}
+#bar{position:absolute;left:0;top:0;height:5px;background:var(--gate);z-index:5;transition:width .3s}
+.slide{position:absolute;inset:0;background:var(--bg);padding:50px 72px 66px;display:none;flex-direction:column;overflow:hidden}
+.slide.on{display:flex;animation:in .35s ease both}
+@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.slide.dark{background:var(--dark);color:#EEF0F4}
+.notes{display:none}
+.foot{position:absolute;left:72px;right:72px;bottom:22px;display:flex;justify-content:space-between;font-size:14px;color:#8A90A0}
+.dark .foot{color:#7B8194}
+h1{font-size:58px;font-weight:900;line-height:1.22;margin:0}
+h2{font-size:36px;font-weight:800;line-height:1.28;margin:0 0 8px}
+h3{font-size:24px;font-weight:800;line-height:1.35;margin:0 0 8px}
+p{margin:0}
+.lead{font-size:21px;line-height:1.55;color:var(--sub);margin:0 0 22px}
+.dark .lead{color:#B9BFCC}
+.kick{font-size:17px;font-weight:700;color:var(--stg);margin-bottom:10px}
+.dark .kick{color:var(--gate)}
+code,.code{font-family:var(--mono);font-size:.86em;background:#E9EBF0;padding:1px 6px;border-radius:5px;word-break:normal;overflow-wrap:anywhere}
+.dark code{background:#2C313C;color:#F1F2F5}
+pre.cmd{font-family:var(--mono);font-size:15px;line-height:1.65;background:#15181F;color:#E4E7EE;padding:16px 20px;border-radius:10px;margin:0;white-space:pre;overflow:hidden}
+pre.cmd .c{color:#7F889A}
+.row{display:flex;gap:24px}
+.col{display:flex;flex-direction:column;gap:14px;flex:1}
+.grow{flex:1}
+.card{background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:18px 20px}
+.card p{font-size:19px;line-height:1.5;color:var(--sub)}
+.card h3{font-size:22px}
+.call{border-left:5px solid var(--gate);background:#FFF8E1;padding:12px 16px;border-radius:0 10px 10px 0;font-size:18px;line-height:1.5}
+.call.red{border-color:var(--bad);background:#FBEDEC}
+.call.green{border-color:var(--good);background:#EAF5F0}
+.btn{font-size:16px;font-weight:700;padding:8px 16px;border-radius:9px;border:1.5px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn.ghost:hover{border-color:var(--ink)}
+.dark .btn.ghost{color:#EEF0F4;border-color:#4A5060}
+.btn:focus-visible,.opt:focus-visible,.chip:focus-visible{outline:3px solid var(--gate);outline-offset:2px}
+.seg{display:inline-flex;border:1.5px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{font-size:16px;font-weight:700;padding:8px 16px;border:0;background:#fff;cursor:pointer;color:var(--ink)}
+.seg button+button{border-left:1.5px solid var(--line)}
+.seg button.on{background:var(--ink);color:#fff}
+.dev{--c:var(--dev)}.stg{--c:var(--stg)}.prd{--c:var(--prd)}
+.envtag{display:inline-block;font-size:15px;font-weight:800;color:#fff;background:var(--c);padding:3px 10px;border-radius:6px}
+/* 표지 */
+.cover-flow{display:flex;align-items:center;gap:0;margin-top:46px}
+.cf-node{border-radius:14px;padding:16px 20px;background:#1F232C;border:2px solid var(--c);width:250px;animation:pop .5s ease both}
+.cf-node b{display:block;font-size:24px;color:#fff}
+.cf-node span{font-size:16px;color:#AEB4C2}
+.cf-gate{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;animation:pop .5s ease both}
+.cf-gate i{font-style:normal;font-size:15px;font-weight:700;color:#15181F;background:var(--gate);padding:4px 10px;border-radius:999px}
+.cf-gate s{display:block;width:100%;height:3px;background:linear-gradient(90deg,#3A3F4B,var(--gate),#3A3F4B);text-decoration:none}
+@keyframes pop{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.byline{margin-top:auto;font-size:20px;color:#B9BFCC;outline:none;border-bottom:1px dashed #4A5060;align-self:flex-start;padding-bottom:4px}
+/* 문제 제기 데모 */
+.demo{background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.lane{display:flex;align-items:center;gap:10px;min-height:150px}
+.box{border:2px solid var(--c,#9AA1B0);border-radius:12px;padding:12px 14px;flex:1;background:#fff;transition:opacity .3s}
+.box b{display:block;font-size:19px}
+.box span{font-size:15px;color:var(--sub)}
+.arrow{font-size:26px;color:#9AA1B0;flex:none}
+.bug{font-size:15px;font-weight:700;padding:4px 10px;border-radius:999px;display:inline-block;margin-top:8px}
+.bug.bad{background:#FBEDEC;color:var(--bad)}
+.bug.ok{background:#EAF5F0;color:var(--good)}
+/* 환경 표 */
+table.env{width:100%;border-collapse:collapse;font-size:19px}
+table.env th,table.env td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.45}
+table.env th:first-child,table.env td:first-child{width:150px;color:var(--sub);font-weight:700;font-size:17px}
+table.env thead th{cursor:pointer;border-bottom:3px solid var(--c,var(--line))}
+table.env thead th .envtag{font-size:18px}
+table.env td,table.env th{transition:opacity .25s,background .25s}
+table.env.f td.dim,table.env.f th.dim{opacity:.28}
+table.env.f td.hl{background:#FFF8E1}
+/* 퀴즈 */
+.quiz{display:flex;flex-direction:column;gap:14px;flex:1}
+.qhead{display:flex;align-items:center;gap:10px}
+.qtag{font-size:16px;font-weight:800;padding:5px 12px;border-radius:999px;background:var(--gate);color:#15181F}
+.qtag.custom{background:#E3E7FB;color:#2B3A8F}
+.tleft{font-size:18px;font-weight:800;color:var(--stg);min-width:70px}
+.qq{font-size:29px;font-weight:800;line-height:1.38;margin:2px 0 4px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.opts.one{grid-template-columns:1fr}
+.opt{display:flex;gap:14px;align-items:flex-start;text-align:left;font-size:20px;line-height:1.45;padding:15px 18px;border:2px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;color:var(--ink);transition:border-color .2s,background .2s,opacity .2s}
+.opt:hover{border-color:#9AA1B0}
+.opt>b{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--panel);font-size:17px}
+.opt.right{border-color:var(--good);background:#EAF5F0}.opt.right>b{background:var(--good);color:#fff}
+.opt.wrong{border-color:var(--bad);background:#FBEDEC}.opt.wrong>b{background:var(--bad);color:#fff}
+.opt.dim{opacity:.45}
+.opt code{font-size:15px;display:inline-block;background:#15181F;color:#E4E7EE;padding:8px 10px;line-height:1.5}
+.ex{font-size:19px;line-height:1.55;padding:12px 16px;border-left:5px solid var(--good);background:#EAF5F0;border-radius:0 10px 10px 0}
+.award{display:flex;gap:8px;align-items:center;font-size:16px;flex-wrap:wrap;color:var(--sub)}
+.chip{font-size:16px;font-weight:700;padding:6px 14px;border-radius:999px;border:1.5px solid var(--line);background:#fff;cursor:pointer;color:var(--ink)}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.timeup{animation:blink 1s ease 2}
+@keyframes blink{50%{background:var(--gate)}}
+/* 순서 퀴즈 */
+.olist{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.oitem{display:flex;gap:14px;align-items:center;text-align:left;font-size:20px;line-height:1.4;padding:14px 16px;border:2px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;color:var(--ink)}
+.oitem>b{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--panel);font-size:18px;color:#9AA1B0}
+.oitem.set>b{background:var(--ink);color:#fff}
+.oitem.right{border-color:var(--good);background:#EAF5F0}
+.oitem.wrong{border-color:var(--bad);background:#FBEDEC}
+.oitem small{display:block;font-size:15px;color:var(--good);font-weight:700}
+.oitem.wrong small{color:var(--bad)}
+/* 분류 퀴즈 */
+.pool{display:flex;flex-wrap:wrap;gap:10px;min-height:56px;padding:12px;border:2px dashed var(--line);border-radius:12px;cursor:pointer}
+.bins{display:grid;grid-template-columns:1fr 1fr;gap:14px;flex:1}
+.bin{border:2px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;cursor:pointer;background:#fff}
+.bin h3{font-size:19px;margin:0}
+.bin .inner{display:flex;flex-wrap:wrap;gap:10px}
+.bin.target,.pool.target{border-color:var(--dev);background:#F1F3FD}
+.sitem{font-size:17px;font-weight:500;padding:8px 14px;border-radius:10px;border:1.5px solid #B9BFCC;background:#fff;cursor:pointer;color:var(--ink);text-align:left}
+.sitem.sel{border-color:var(--dev);box-shadow:0 0 0 3px #C9D0F6}
+.sitem.right{border-color:var(--good);background:#EAF5F0}
+.sitem.wrong{border-color:var(--bad);background:#FBEDEC}
+/* 파이프라인 */
+.pipe{display:flex;flex-direction:column;gap:14px}
+.prow{display:flex;align-items:stretch;gap:8px}
+.plabel{width:118px;flex:none;font-size:15px;font-weight:700;color:var(--sub);display:flex;align-items:center}
+.pn{flex:1;border:2px solid #C5CAD4;border-radius:12px;padding:16px 12px 14px;background:#fff;transition:all .3s;position:relative}
+.pn b{display:block;font-size:17px;line-height:1.3}
+.pn span{font-size:14px;color:var(--sub)}
+.pn.gate{background:#FFF6D6;border-color:#E2B21F}
+.pn.gate::before{content:'';position:absolute;left:-2px;right:-2px;top:-2px;height:7px;border-radius:12px 12px 0 0;background:repeating-linear-gradient(135deg,#15181F 0 8px,var(--gate) 8px 16px)}
+.pn.on{border-color:var(--dev);box-shadow:0 0 0 4px #C9D0F6;transform:translateY(-3px)}
+.pn.done{border-color:var(--good);background:#EAF5F0}
+.pn.fail{border-color:var(--bad);background:#FBEDEC;box-shadow:0 0 0 4px #F3C9C6}
+.pa{align-self:center;color:#9AA1B0;font-size:20px;flex:none}
+.plog{font-size:17px;line-height:1.6;background:#15181F;color:#E4E7EE;border-radius:12px;padding:12px 16px;height:200px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.plog .x{color:#FF8A80}.plog .o{color:#8BE0B4}
+.tog{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:500;cursor:pointer;user-select:none}
+.tog input{width:20px;height:20px;accent-color:var(--bad)}
+/* 배너 모형 */
+.browser{border:1.5px solid #C5CAD4;border-radius:12px;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+.bchrome{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#EDEFF3;border-bottom:1px solid #D9DCE2}
+.bchrome i{width:11px;height:11px;border-radius:50%;background:#C5CAD4;display:block}
+.burl{flex:1;font-family:var(--mono);font-size:14px;background:#fff;border-radius:6px;padding:4px 10px;color:var(--sub);overflow:hidden;white-space:nowrap}
+.banner{background:var(--gate);color:#15181F;font-weight:800;font-size:17px;padding:8px 14px;text-align:center}
+.appbody{display:flex;gap:14px;padding:16px;min-height:240px;background:#FAFAFB}
+.appmain{flex:1;display:flex;flex-direction:column;gap:10px}
+.appmain h3{font-size:21px;margin:0}
+.fake{height:16px;border-radius:6px;background:#E4E7EC}
+.avatar{display:flex;gap:10px}
+.avatar div{width:64px;height:64px;border-radius:14px;background:#E4E7EC}
+.turn{width:220px;flex:none;border:1.5px dashed #9AA1B0;border-radius:10px;padding:10px 12px;font-size:15px;color:var(--sub);background:#fff}
+.turn b{display:block;font-size:16px;color:var(--ink);margin-bottom:4px}
+/* 명령 주석 */
+.flag{font-family:var(--mono);font-size:inherit;line-height:1.4;color:#FFD86B;background:transparent;border:0;border-bottom:1.5px dashed #FFD86B;padding:0;cursor:pointer}
+.flag.on{background:#FFD86B;color:#15181F}
+.fexp{min-height:150px}
+/* 승인 모형 */
+.gh{border:1.5px solid #C5CAD4;border-radius:12px;background:#fff;overflow:hidden}
+.ghhead{padding:12px 16px;border-bottom:1px solid #E1E4E8;font-size:17px}
+.ghhead b{font-size:18px}
+.ghjobs{display:flex;gap:10px;padding:14px 16px;align-items:center}
+.job{border:1.5px solid #D0D7DE;border-radius:8px;padding:8px 12px;font-size:16px;display:flex;align-items:center;gap:8px}
+.dot{width:14px;height:14px;border-radius:50%;background:#9AA1B0;display:inline-block}
+.dot.g{background:var(--good)}.dot.y{background:#D4A017}.dot.r{background:var(--bad)}
+.ghwait{margin:0 16px 14px;border:1.5px solid #D4A017;background:#FFF8E1;border-radius:8px;padding:12px;font-size:16px;display:flex;align-items:center;gap:12px}
+.ghrules{margin:0 16px 16px;border:1.5px solid #D0D7DE;border-radius:8px;padding:12px;font-size:16px;display:flex;align-items:center;gap:12px;color:var(--sub)}
+.ghbtn{font-size:15px;font-weight:700;padding:7px 12px;border-radius:7px;border:1.5px solid #1F883D;background:#1F883D;color:#fff;cursor:pointer}
+.ghbtn.gray{background:#F6F8FA;color:#24292F;border-color:#D0D7DE}
+.ghdlg{margin:0 16px 14px;border:1.5px solid #D0D7DE;border-radius:8px;padding:12px;font-size:16px;display:flex;flex-direction:column;gap:10px;background:#F6F8FA}
+/* 목록 링크 표 */
+table.road{width:100%;border-collapse:collapse;font-size:18px}
+table.road th{text-align:left;font-size:15px;color:var(--sub);padding:8px 12px;border-bottom:2px solid var(--ink)}
+table.road td{padding:11px 12px;border-bottom:1px solid var(--line);line-height:1.4;vertical-align:top}
+table.road tbody tr{cursor:pointer;transition:background .2s}
+table.road tbody tr:hover{background:#FFF8E1}
+table.road td:first-child{font-size:22px;font-weight:900;width:56px}
+table.road tr.sep td{border-bottom:2px solid var(--ink)}
+/* 체크리스트 */
+.chk{display:flex;gap:12px;align-items:flex-start;text-align:left;font-size:19px;line-height:1.45;padding:13px 16px;border:2px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;color:var(--ink)}
+.chk>b{flex:none;width:28px;height:28px;border-radius:7px;border:2px solid #9AA1B0;display:grid;place-items:center;font-size:17px;color:transparent}
+.chk.on{border-color:var(--good);background:#EAF5F0}
+.chk.on>b{background:var(--good);border-color:var(--good);color:#fff}
+.ver{font-family:var(--mono);font-size:16px;background:#15181F;color:#E4E7EE;border-radius:10px;padding:12px 14px}
+.ver .chg{color:#8BE0B4;font-weight:600}
+.ver .ko{font-family:var(--kr);font-size:15px;color:#FFD86B;margin-left:10px}
+.verlabel{font-size:15px;font-weight:700;margin-bottom:6px}
+/* OX */
+.oxrow{display:flex;gap:14px;align-items:center;padding:6px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fff}
+.oxrow p{flex:1;font-size:18px;line-height:1.4}
+.oxrow .why{display:block;font-size:15px;color:var(--sub);margin-top:1px}
+.oxb{width:46px;height:40px;font-size:22px;font-weight:900;border-radius:10px;border:2px solid var(--line);background:#fff;cursor:pointer;color:var(--ink);font-family:var(--kr)}
+.oxrow.right{border-color:var(--good);background:#EAF5F0}
+.oxrow.wrong{border-color:var(--bad);background:#FBEDEC}
+.oxrow.done .oxb.pick{background:var(--ink);color:#fff;border-color:var(--ink)}
+/* 점수 막대 */
+.score-row{display:grid;grid-template-columns:90px minmax(0,1fr) 44px;gap:12px;align-items:center;font-size:19px;font-weight:700}
+.score-track{height:26px;background:#2C313C;border-radius:6px;overflow:hidden}
+.score-fill{height:100%;background:var(--gate);border-radius:6px;transition:width .4s}
+/* 캔버스 밖: 툴바, 노트, 발표자 보기, 오버레이 */
+#tools{grid-row:3;grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px max(16px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:#15181F;color:#E4E7EE}
+#tools button{font-size:14px;font-weight:700;padding:7px 12px;border-radius:8px;border:1px solid #3A3F4B;background:#1F232C;color:#E4E7EE;cursor:pointer}
+#tools button:hover{border-color:#8A90A0}
+#tools button.on{background:var(--gate);color:#15181F;border-color:var(--gate)}
+#count{font-size:15px;font-weight:700;min-width:70px;text-align:center;font-variant-numeric:tabular-nums}
+#tools .sp{flex:1}
+#tools .hint{font-size:13px;color:#8A90A0}
+#notes{grid-row:2;grid-column:1;display:none;max-height:30vh;overflow:auto;background:#1B1E25;color:#E4E7EE;padding:14px max(16px,5vw);font-size:18px;line-height:1.7;border-top:1px solid #3A3F4B;white-space:pre-line}
+body.shownotes #notes{display:block}
+#side{display:none}
+body.pres #app{grid-template-columns:minmax(0,1fr) 400px}
+body.pres #side{display:flex;flex-direction:column;gap:12px;grid-row:1/3;grid-column:2;background:#1B1E25;color:#E4E7EE;padding:16px 18px;overflow:auto;border-left:1px solid #3A3F4B}
+body.pres #notes{display:none}
+#side .clock{display:flex;align-items:center;gap:10px;font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
+#side .clock button{font-size:13px;padding:5px 10px;border-radius:7px;border:1px solid #3A3F4B;background:#1F232C;color:#E4E7EE;cursor:pointer}
+#side .lbl{font-size:13px;color:#8A90A0;font-weight:700}
+#side .now{font-size:17px;font-weight:700}
+#side .snotes{font-size:18px;line-height:1.7;white-space:pre-line;flex:1;overflow:auto;min-height:120px}
+#nextPrev{flex:none;width:100%;aspect-ratio:16/9;position:relative;overflow:hidden;border-radius:8px;background:#2A2E37;border:1px solid #3A3F4B}
+#nextCanvas{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;pointer-events:none}
+#nextCanvas .slide{display:flex;animation:none}
+body.popup #bPres{display:none}
+#side .next{font-size:15px;color:#B9BFCC;border-top:1px solid #3A3F4B;padding-top:10px}
+@media(max-width:900px){body.pres #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto}body.pres #side{grid-row:2;grid-column:1;max-height:34vh}#tools .hint{display:none}}
+.ov{position:fixed;inset:0;background:rgba(15,17,22,.82);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.ovbox{background:#FBFBF9;border-radius:16px;padding:22px 24px;width:min(760px,100%);max-height:88vh;overflow:auto;color:var(--ink)}
+.ovbox h2{font-size:26px}
+.ovlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.ovlist button{text-align:left;font-size:15px;padding:10px 12px;border-radius:10px;border:1.5px solid var(--line);background:#fff;cursor:pointer;line-height:1.4;color:var(--ink)}
+.ovlist button.cur{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+.ovlist button.q{background:#FFF8E1}
+.ovlist b{display:block;font-size:13px;color:var(--sub)}
+.sbrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.sbrow input{font-family:var(--kr);font-size:17px;padding:6px 10px;border:1.5px solid var(--line);border-radius:8px;width:100%}
+.sbrow .pts{font-size:22px;font-weight:900;min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
+.small{font-size:14px;color:var(--sub);line-height:1.5}
+html[data-mode=reader] #bPres,html[data-mode=reader] #bScore,html[data-mode=reader] #bAud,html[data-mode=reader] #bSync,html[data-mode=reader] #syncBadge,html[data-mode=reader] .tbtn,html[data-mode=reader] .tleft,html[data-mode=reader] .award,html[data-mode=reader] #openScore,html[data-mode=reader] #finalScore{display:none!important}
+html[data-mode=reader] #notes{max-height:34vh}
+body.aud #tools,body.aud #notes,body.aud #side{display:none!important}
+body.aud #app{grid-template-columns:minmax(0,1fr)!important}
+#syncBadge{font-size:13px;font-weight:700;color:#8BE0B4}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#15181F;color:#E4E7EE;font-size:15px;padding:10px 16px;border-radius:10px;z-index:60;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+.steps{margin:12px 0 0;padding-left:22px;font-size:16px;line-height:1.7}
+.steps li{margin-bottom:6px}
+.kbd{font-family:var(--mono);font-size:13px;background:#E9EBF0;border-radius:5px;padding:1px 7px}
+.syncstat{margin-top:14px;padding:10px 14px;border-radius:10px;font-size:15px;font-weight:700}
+</style>
+
+<div id="app">
+<div id="stage"><div id="canvas"><div id="bar"></div>
+
+<!-- 1 표지 -->
+<section class="slide dark" data-title="표지">
+  <div class="kick">5. CI 테스트와 staging 환경 만들기 · 섹션 4</div>
+  <h1>staging과 production 나누기</h1>
+  <p class="lead" style="margin-top:16px;font-size:24px">사용자에게 내보내기 전에, 같은 코드를 먼저 올려 써 보는 서버를 하나 더 둡니다.</p>
+  <div class="cover-flow">
+    <div class="cf-node dev" style="animation-delay:.1s"><b>dev</b><span>내 컴퓨터, 로컬 환경</span></div>
+    <div class="cf-gate" style="animation-delay:.25s"><i>CI 테스트</i><s></s></div>
+    <div class="cf-node stg" style="animation-delay:.4s"><b>staging</b><span>friend-agent-staging</span></div>
+    <div class="cf-gate" style="animation-delay:.55s"><i>CI 테스트 · 배포 승인</i><s></s></div>
+    <div class="cf-node prd" style="animation-delay:.7s"><b>production</b><span>friend-agent, 실제 사용자</span></div>
+  </div>
+  <p class="byline" contenteditable="true" spellcheck="false">○조 학습 정리 · 발표 ○○○ (클릭해서 고치기)</p>
+  <aside class="notes">안녕하세요, 오늘 저희 조가 정리한 내용은 5장 'CI 테스트와 staging 환경 만들기' 가운데 섹션 4, staging과 production 나누기입니다.
+한 줄로 말하면, 사용자에게 내보내기 전에 같은 코드를 먼저 올려 보는 서버를 하나 더 두는 이야기입니다.
+화면 아래 흐름처럼 dev, staging, production 세 환경이 있고, 그 사이에 노란 표시가 변경을 멈춰 세울 수 있는 자리입니다.
+중간중간 퀴즈가 나오니 조별로 답을 맞혀 보세요. 맞힌 조에는 점수를 드립니다. (S 키로 점수판, 퀴즈 화면의 조 버튼으로 점수 주기)</aside>
+</section>
+
+<!-- 2 왜 나누나 -->
+<section class="slide" data-title="왜 서버를 하나 더 두나">
+  <div class="kick">왜 나누나</div>
+  <h2>서버가 하나뿐이면, 확인하는 순간 이미 사용자에게 나간 뒤입니다</h2>
+  <div class="row grow" style="margin-top:14px">
+    <div class="col" style="flex:.85">
+      <div class="card"><h3>섹션 3의 CI 테스트</h3><p>예시로 적어 둔 동작만 확인합니다.</p></div>
+      <div class="card"><h3>예시로 적지 못한 문제</h3><p>사람이 직접 써 봐야 보입니다.</p></div>
+      <div class="call">그래서 사용자에게 내보내기 전에 <b>같은 코드를 먼저 올려 보는 서버</b>를 하나 더 둡니다. 이렇게 나눈 실행 장소를 <b>환경</b>이라고 부릅니다.</div>
+    </div>
+    <div class="col" style="flex:1.15">
+      <div class="demo" id="d2">
+        <div style="display:flex;align-items:center;gap:12px"><span class="seg"><button data-v="1" class="on">서버 1개</button><button data-v="2">서버 2개</button></span><span class="small">눌러서 바꿔 보기</span></div>
+        <div class="lane" data-v="1">
+          <div class="box dev"><b>고친 코드</b><span>CI 테스트 통과</span></div><div class="arrow">→</div>
+          <div class="box prd"><b>friend-agent</b><span>실제 사용자</span><br><span class="bug bad">못 잡은 문제를 사용자가 먼저 만남</span></div>
+        </div>
+        <div class="lane" data-v="2" hidden>
+          <div class="box dev"><b>고친 코드</b><span>CI 테스트 통과</span></div><div class="arrow">→</div>
+          <div class="box stg"><b>friend-agent-staging</b><span>내가 먼저 써 봄</span><br><span class="bug ok">문제를 여기서 발견</span></div><div class="arrow">→</div>
+          <div class="box prd"><b>friend-agent</b><span>확인한 것만 나감</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">섹션 3에서 만든 CI 테스트는 우리가 예시로 적어 둔 동작만 확인합니다. 예시로 적지 못한 문제는 사람이 직접 써 봐야 보입니다.
+그런데 지금까지는 써 볼 수 있는 서버가 실제 사용자가 쓰는 서버 하나뿐이었습니다. (오른쪽 '서버 1개' 상태) 그러니 내가 확인하는 순간 이미 사용자에게 나간 뒤입니다.
+('서버 2개' 클릭) 그래서 같은 코드를 먼저 올려 보는 서버를 하나 더 둡니다. 여기서 문제를 찾으면 사용자는 영향을 받지 않습니다.
+이렇게 나눈 실행 장소를 '환경'이라고 부릅니다.</aside>
+</section>
+
+<!-- 3 세 환경 -->
+<section class="slide" data-title="세 환경의 구성">
+  <div class="kick">세 환경의 구성</div>
+  <h2>같은 코드를 실행하고, 설정만 다릅니다</h2>
+  <p class="lead">환경 이름을 누르면 그 환경만 강조됩니다.</p>
+  <table class="env" id="envt">
+    <thead><tr><th></th><th class="dev" data-c="1"><span class="envtag">dev</span></th><th class="stg" data-c="2"><span class="envtag">staging</span></th><th class="prd" data-c="3"><span class="envtag">production</span></th></tr></thead>
+    <tbody>
+      <tr><td>한마디로</td><td>코드를 고치고 돌려 보는 로컬 환경</td><td>내보내기 전에 내가 먼저 써 보는 환경</td><td>실제 사용자가 쓰는 환경</td></tr>
+      <tr><td>실행 위치</td><td>내 컴퓨터</td><td>Cloud Run <code>friend-agent-staging</code></td><td>Cloud Run <code>friend-agent</code></td></tr>
+      <tr><td>바뀌는 때</td><td>코드를 고칠 때마다</td><td><code>staging</code> 브랜치에 머지되면 자동 배포</td><td><code>main</code> 머지 뒤 배포 승인을 받아야</td></tr>
+      <tr><td>쓰는 사람</td><td>나</td><td>나 (실습에서는 주소를 아는 누구나)</td><td>실제 사용자</td></tr>
+      <tr><td>ENV 값</td><td><code>local</code></td><td><code>staging</code> → 테스트 환경 배너</td><td><code>production</code> → 배너 없음</td></tr>
+      <tr><td>LLM 키, 인스턴스</td><td>로컬에서 실행</td><td><code>llm-api-key-staging</code>, 낮은 한도, 최대 1개</td><td>production 키와 설정을 따로 둠</td></tr>
+    </tbody>
+  </table>
+  <aside class="notes">세 환경을 정리하면 이렇습니다. dev는 내 컴퓨터에서 코드를 고치고 돌려 보는 로컬 환경, staging은 사용자에게 내보내기 전에 내가 먼저 써 보는 환경, production은 실제 사용자가 쓰는 환경입니다.
+(열 제목을 눌러 하나씩 강조) staging은 staging 브랜치에 머지되면 자동으로 바뀌고, production은 main에 머지된 뒤 배포 승인을 받아야 바뀝니다.
+핵심은 세 환경이 같은 코드를 실행하고 설정만 다르다는 점입니다. 대표적인 설정이 ENV 값이고, 이 값 때문에 staging 화면에만 테스트 환경 배너가 나옵니다. 뒤에서 직접 바꿔 보겠습니다.
+staging은 실습에서 주소를 아는 누구나 열 수 있는 공개 서비스라서 LLM 키 한도를 낮추고 인스턴스를 1개로 제한합니다.</aside>
+</section>
+
+<!-- 4 퀴즈1 -->
+<section class="slide" data-title="퀴즈 1 · 세 환경의 역할" data-quiz="1">
+  <div class="quiz" data-q="q1"></div>
+  <aside class="notes">첫 퀴즈입니다. 조별로 10초 정도 상의하고 A부터 D 중에 고르게 해 주세요. (60초 타이머가 자동으로 돌아갑니다)
+답을 모은 뒤 보기를 누르거나 '정답 보기'를 누르면 정답과 해설이 나옵니다. 맞힌 조 버튼을 눌러 점수를 줍니다.
+정답은 B. D가 헷갈릴 수 있는데, 세 환경은 서로 다른 코드가 아니라 같은 코드를 실행하고 설정만 다르다는 점을 다시 짚어 주세요.</aside>
+</section>
+
+<!-- 5 품질 게이트 -->
+<section class="slide" data-title="품질 게이트 시뮬레이터">
+  <div class="kick">작업 브랜치에서 production까지</div>
+  <h2>노란 칸 세 곳: 변경을 멈춰 세우는 품질 게이트</h2>
+  <div class="pipe" id="pipe" style="margin-top:8px"></div>
+  <div style="display:flex;gap:18px;align-items:center;margin:14px 0 10px;flex-wrap:wrap">
+    <button class="btn" id="prun">변경 하나 보내기</button>
+    <button class="btn ghost" id="preset">처음으로</button>
+    <label class="tog"><input type="checkbox" id="f-ci">CI 테스트 실패</label>
+    <label class="tog"><input type="checkbox" id="f-look">staging에서 문제 발견</label>
+    <label class="tog"><input type="checkbox" id="f-hold">배포 승인 보류</label>
+  </div>
+  <div class="plog" id="plog"><div>체크 상자를 바꿔 가며 변경을 보내 보세요.</div></div>
+  <aside class="notes">교안의 첫 그림을 직접 움직여 볼 수 있게 만들었습니다. '변경 하나 보내기'를 누르면 변경이 한 칸씩 이동합니다.
+작업 브랜치에서 고친 코드는 CI 테스트를 통과해야 staging 브랜치에 머지되고, 머지되면 friend-agent-staging에 자동으로 배포됩니다. staging 주소에서 직접 써 보고 문제가 없으면 staging에서 main으로 PR을 올리고, 같은 CI 테스트를 한 번 더 통과해 머지됩니다. main에 들어온 변경은 바로 나가지 않고 배포 승인을 기다립니다.
+(체크 상자를 하나씩 켜고 다시 보내기) 노란 칸이 CI 테스트나 사람이 변경을 멈춰 세울 수 있는 자리, 곧 품질 게이트입니다. 어디서 멈추든 production은 그대로라는 점을 보여 주세요.
+참고로 'CI 테스트가 실패하면 머지 버튼이 막힘'은 섹션 5에서 브랜치 보호 규칙을 건 뒤의 모습입니다. 두 번째 CI 테스트는 첫 번째와 같은 테스트를 main 쪽에서 한 번 더 돌리는 자리입니다.</aside>
+</section>
+
+<!-- 6 순서 퀴즈 -->
+<section class="slide" data-title="퀴즈 · 배포 흐름 순서 맞추기" data-quiz="1">
+  <div class="quiz" data-o="o1"></div>
+  <aside class="notes">방금 본 흐름을 순서대로 맞혀 보는 커스텀 퀴즈입니다. 조별로 순서를 부르게 하고, 발표자가 그 순서대로 카드를 누른 뒤 '채점'을 누릅니다.
+잘못 누른 카드는 다시 누르면 빠집니다.
+포인트는 두 가지입니다. 첫째, CI 테스트는 staging 쪽과 main 쪽에서 두 번 돈다. 둘째, main에 머지해도 승인 전에는 production이 바뀌지 않는다.</aside>
+</section>
+
+<!-- 7 공유 vs 분리 -->
+<section class="slide" data-title="퀴즈 · 함께 쓰는 것과 따로 두는 것" data-quiz="1">
+  <div class="quiz" data-s="s1"></div>
+  <aside class="notes">staging과 production은 무엇을 함께 쓰고 무엇을 따로 둘까요? 항목을 하나 누른 뒤 가고 싶은 칸을 누르면 옮겨집니다. 다 옮기고 '채점'을 누릅니다.
+정답: 같은 Google Cloud 프로젝트와 리전, 같은 런타임 서비스 계정, 같은 저장소 공통 변수(배포·빌드 서비스 계정과 Workload Identity 설정)는 함께 씁니다.
+서비스 이름, LLM API 키 시크릿, 최대 인스턴스, ENV 값, 배포되는 브랜치, 배포 승인 규칙은 따로 둡니다.
+기억하기 쉽게 말하면, '어디서 돌고 누가 실행하나'는 같고, '어느 서비스에 무슨 키와 값으로, 언제 누구 허락으로 나가나'는 다릅니다.</aside>
+</section>
+
+<!-- 8 공개 서비스와 비용 -->
+<section class="slide" data-title="staging은 공개 서비스: 작게, 표시는 크게">
+  <div class="kick">staging의 설정</div>
+  <h2>누구나 열 수 있으니 비용은 작게, 표시는 크게</h2>
+  <p class="lead">staging은 내가 확인하려고 두는 서버지만, 실습에서는 주소를 아는 누구나 열 수 있는 공개 서비스로 만듭니다.</p>
+  <div class="row">
+    <div class="card grow"><h3>LLM API 사용 한도 낮게</h3><p>누가 열어도 비용이 크게 나가지 않도록 staging 키의 한도를 작게 잡습니다.</p></div>
+    <div class="card grow"><h3>최대 인스턴스 1개</h3><p>요청이 몰려도 서버가 늘어나지 않게 <code>--max-instances 1</code>로 둡니다.</p></div>
+    <div class="card grow"><h3>"테스트 환경" 배너</h3><p><code>ENV=staging</code>이면 화면 위에 배너가 계속 보여서 어느 서버인지 헷갈리지 않습니다.</p></div>
+  </div>
+  <div class="browser" style="margin-top:20px">
+    <div class="bchrome"><i></i><i></i><i></i><div class="burl">https://friend-agent-staging-….us-central1.run.app</div></div>
+    <div class="banner">테스트 환경 (staging)</div>
+    <div class="appbody" style="min-height:90px;padding:12px 16px"><div class="appmain"><h3>캐릭터 만들기</h3><div class="fake" style="width:60%"></div></div></div>
+  </div>
+  <aside class="notes">staging은 원래 내가 확인하려고 두는 서버입니다. 그런데 실습에서는 로그인 없이 주소를 아는 누구나 열 수 있는 공개 서비스로 만듭니다.
+그래서 두 가지로 비용을 막습니다. staging에서 쓰는 LLM API의 사용 한도를 낮게 잡고, 최대 인스턴스를 1개로 둡니다.
+그리고 ENV=staging일 때 화면 위에 '테스트 환경' 배너가 나옵니다. 배너는 화면 위쪽에 계속 보이는 안내 표시라서, 지금 어느 서버를 보고 있는지 헷갈리지 않게 해 줍니다.</aside>
+</section>
+
+<!-- 9 퀴즈4 -->
+<section class="slide" data-title="퀴즈 · 비용 제한 설정" data-quiz="1">
+  <div class="quiz" data-q="q4"></div>
+  <aside class="notes">방금 본 내용 그대로입니다. 정답은 B, 사용 한도를 낮게, 최대 인스턴스는 1개입니다.
+C의 'production 시크릿 연결'은 2단계에서 이름을 잘못 쓸 때 실제로 생길 수 있는 실수라 일부러 넣은 오답입니다.</aside>
+</section>
+
+<!-- 10 여섯 단계 -->
+<section class="slide" data-title="staging을 만드는 여섯 단계">
+  <div class="kick">staging을 만드는 순서</div>
+  <h2>1~3단계는 자리 만들기, 4~6단계는 한 바퀴 돌리기</h2>
+  <p class="lead">줄을 누르면 그 단계 슬라이드로 갑니다.</p>
+  <table class="road" id="road">
+    <thead><tr><th>단계</th><th>하는 일</th><th>하는 곳</th><th>끝나면 보이는 것</th></tr></thead>
+    <tbody>
+      <tr data-go="step1"><td>1</td><td>staging이 읽을 LLM API 키를 시크릿으로 만든다</td><td>Secret Manager</td><td>시크릿 <code>llm-api-key-staging</code></td></tr>
+      <tr data-go="step2"><td>2</td><td>staging 서비스를 처음 한 번 직접 만든다</td><td>로컬 환경 터미널</td><td>staging 주소와 "테스트 환경" 배너</td></tr>
+      <tr data-go="step3" class="sep"><td>3</td><td>GitHub에 두 환경을 만들고 production에 승인자를 건다</td><td>GitHub 설정</td><td>Settings › Environments의 두 환경</td></tr>
+      <tr data-go="step4"><td>4</td><td>staging 브랜치를 만들고, 배포 워크플로를 바꾸는 PR을 올린다</td><td>로컬 환경, GitHub</td><td>staging으로 가는 PR</td></tr>
+      <tr data-go="step5"><td>5</td><td>4단계 PR을 staging에 머지한다</td><td>GitHub</td><td>staging만 새 커밋으로 바뀜</td></tr>
+      <tr data-go="step6"><td>6</td><td>staging에서 main으로 PR을 올려 머지하고 배포를 승인한다</td><td>GitHub</td><td>production이 staging과 같은 코드로 바뀜</td></tr>
+    </tbody>
+  </table>
+  <aside class="notes">이제 실제로 만드는 순서입니다. 여섯 단계이고, 1~3단계는 staging이 돌아갈 자리를 만드는 준비, 4~6단계는 앞에서 본 흐름을 실제로 한 바퀴 돌려 보는 과정입니다.
+1단계 키, 2단계 서비스, 3단계 GitHub 환경과 승인자. 그리고 4단계 워크플로 PR, 5단계 staging 머지, 6단계 main 머지와 승인입니다.
+각 단계 끝에 '무엇이 보이면 성공인지'가 오른쪽 열에 있으니, 실습할 때 이 열로 확인하면 됩니다.</aside>
+</section>
+
+<!-- 11 1단계 -->
+<section class="slide" id="step1" data-title="1단계 · staging 전용 LLM API 키">
+  <div class="kick">1단계 · Secret Manager</div>
+  <h2>staging에는 production과 다른 키를 씁니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="col">
+      <h3 style="font-size:20px;color:var(--sub);margin:0">같은 키를 쓰면 생기는 일</h3>
+      <div class="card"><h3>비용 한도를 함께 깎는다</h3><p>staging에서 테스트하며 쓴 비용이 production 한도를 줄입니다.</p></div>
+      <div class="card"><h3>노출되면 둘 다 위험하다</h3><p>키 하나가 드러나면 두 환경이 함께 위험해집니다.</p></div>
+      <div class="card" style="cursor:pointer" id="ownkey"><h3>내 키로 운영한다면? <span class="small">(눌러서 보기)</span></h3><p class="ownq">누르면 펼쳐집니다.</p>
+        <div class="owna" hidden><p>staging 전용 <b>프로젝트</b>를 만들고 그 안에서 키를 발급한 뒤 월 한도를 production보다 작게 겁니다. 한도는 키가 아니라 프로젝트에 걸리므로, 같은 프로젝트에서 키만 새로 만들면 한도가 나뉘지 않습니다. OpenAI는 Enforce a hard limit을 켜야 한도에서 호출이 막힙니다.</p></div></div>
+    </div>
+    <div class="col">
+      <h3 style="font-size:20px;color:var(--sub);margin:0">만드는 방법 (콘솔에서 직접)</h3>
+      <div class="chk" style="cursor:default"><b style="color:var(--ink)">1</b><span>강사가 나눠 준 staging용 키를 준비합니다. 회사 키의 한도는 회사가 걸어 둡니다.</span></div>
+      <div class="chk" style="cursor:default"><b style="color:var(--ink)">2</b><span>보안 › Secret Manager › 보안 비밀 만들기: 이름 <code>llm-api-key-staging</code>, 값에 키 붙여 넣기</span></div>
+      <div class="chk" style="cursor:default"><b style="color:var(--ink)">3</b><span>버전이 하나 생겼는지만 확인합니다. 값은 다시 열어 보지 않습니다.</span></div>
+      <div class="call">콘솔에서 직접 하는 이유: 키 값이 <b>명령 기록이나 에이전트 대화에 남지 않도록</b>.</div>
+    </div>
+  </div>
+  <aside class="notes">1단계는 staging 전용 LLM API 키입니다. production과 같은 키를 쓰면 두 가지 문제가 생깁니다. staging에서 테스트하며 쓴 비용이 production 한도를 함께 깎고, 키 하나가 드러나면 두 환경이 함께 위험해집니다.
+그래서 staging에는 production 키와 다른 프로젝트에서 발급한 키를 쓰고, 그 프로젝트에 더 작은 월 사용 한도를 겁니다. 이번 과정은 회사 키라서 한도는 회사가 걸어 둡니다.
+(카드 클릭) 내 키로 운영한다면 주의할 점: 한도는 키가 아니라 프로젝트에 걸립니다. 같은 프로젝트에서 키만 새로 만들면 한도가 나뉘지 않습니다. Anthropic은 워크스페이스, Gemini API는 키를 만들 Google Cloud 프로젝트가 그 단위입니다.
+이 단계는 키 값이 명령 기록이나 에이전트 대화에 남지 않게 콘솔에서 직접 합니다. 만든 뒤에는 버전이 하나 생겼는지만 보고, 값은 다시 열지 않습니다.</aside>
+</section>
+
+<!-- 12 퀴즈3 -->
+<section class="slide" data-title="퀴즈 · staging 전용 키를 쓰는 이유" data-quiz="1">
+  <div class="quiz" data-q="q3"></div>
+  <aside class="notes">정답은 A입니다. 비용 한도 분리와 노출 위험 분리, 두 가지가 같이 들어 있어야 완전한 답입니다.
+B는 앞에서 계속 강조한 '같은 코드' 원칙에 어긋나고, C와 D는 키와 관계없는 설정입니다.</aside>
+</section>
+
+<!-- 13 읽기 권한 -->
+<section class="slide" data-title="퀴즈 · 시크릿 읽기 권한 명령 고르기" data-quiz="1">
+  <div class="kick">1단계 · 런타임 서비스 계정에 읽기 권한</div>
+  <div class="quiz" data-q="c1"></div>
+  <aside class="notes">시크릿을 만든 다음에는 런타임 서비스 계정, 곧 서비스가 실행되는 동안 쓰는 서비스 계정 friend-agent-runtime이 이 시크릿을 읽을 수 있어야 합니다.
+이 단계부터는 키 값이 아니라 이름만 오가므로 명령이나 코딩 에이전트로 해도 됩니다.
+퀴즈: 두 명령은 거의 똑같아 보이지만 첫 단어가 다릅니다. 정답은 B, gcloud secrets add-iam-policy-binding입니다.
+A의 gcloud projects add-iam-policy-binding은 프로젝트 전체에 권한을 주기 때문에 프로젝트의 모든 시크릿을 읽을 수 있게 됩니다. 에이전트에게 맡길 때도 '시크릿 하나에만, 프로젝트 전체에 주지 말고, 값은 출력하지 마'라고 적고, 실행 전에 이 첫 단어를 꼭 확인합니다.</aside>
+</section>
+
+<!-- 14 2단계 -->
+<section class="slide" id="step2" data-title="2단계 · staging 서비스 만들기">
+  <div class="kick">2단계 · 로컬 환경 터미널</div>
+  <h2>staging 서비스는 처음 한 번만 직접 만듭니다</h2>
+  <p class="lead" style="margin-bottom:14px">노란 밑줄 옵션을 누르면 설명이 나옵니다.</p>
+  <div class="row grow">
+    <pre class="cmd" style="flex:1.25;font-size:17px;line-height:2.15">gcloud run deploy <button class="flag" data-f="name">friend-agent-staging</button> \
+  <button class="flag" data-f="src">--source .</button> <button class="flag" data-f="reg">--region us-central1</button> \
+  <button class="flag" data-f="pub">--allow-unauthenticated</button> \
+  <button class="flag" data-f="sa">--service-account</button> friend-agent-runtime@&lt;PROJECT_ID&gt;… \
+  <button class="flag" data-f="bsa">--build-service-account</button> …/friend-agent-builder@… \
+  <button class="flag" data-f="sec">--update-secrets</button> LLM_API_KEY=llm-api-key-staging:1 \
+  <button class="flag" data-f="env">--set-env-vars ENV=staging</button> \
+  <button class="flag" data-f="inst">--min-instances 0 --max-instances 1</button></pre>
+    <div class="col" style="flex:.75">
+      <div class="card fexp" id="fexp"><h3>왜 처음 한 번은 직접?</h3><p>로그인 없이 누구나 열게 하는 공개 설정은 서비스의 권한 정책을 바꾸는 일입니다. GitHub Actions가 쓰는 배포 서비스 계정에는 그 권한을 주지 않았습니다. 이후 자동 배포는 새 코드, ENV, 커밋 SHA 같은 값만 바꾸고 공개 설정은 그대로 둡니다.</p></div>
+      <div class="call red">실행 전 확인: 서비스 이름이 <code>friend-agent-staging</code>인지, 시크릿이 <code>-staging</code> 쪽인지. 잘못 쓰면 production 설정이 바뀝니다.</div>
+    </div>
+  </div>
+  <aside class="notes">2단계는 staging 서비스를 처음 한 번 로컬 환경에서 직접 만드는 단계입니다.
+왜 자동 배포로 안 만들까요? 로그인 없이 누구나 열 수 있게 하는 공개 설정은 서비스의 권한 정책을 바꾸는 일인데, GitHub Actions가 쓰는 배포 서비스 계정에는 그 권한을 일부러 주지 않았기 때문입니다. 이후 자동 배포는 새 코드와 ENV, 커밋 SHA 같은 값만 바꾸고 공개 설정은 건드리지 않습니다.
+(옵션을 하나씩 눌러 설명) 특히 --update-secrets는 staging 시크릿 1번 버전, --set-env-vars ENV=staging은 배너, --max-instances 1은 비용 방어입니다. 받은 키가 Gemini 키라면 ENV=staging,LLM_PROVIDER=gemini로 바꿉니다.
+실행 전에 서비스 이름과 시크릿 이름 끝이 -staging인지 꼭 봅니다. 이름을 잘못 쓰면 production 서비스 설정이 바뀝니다. 배포가 끝나면 나온 주소에서 '테스트 환경 (staging)' 배너가 보이는지 확인합니다.</aside>
+</section>
+
+<!-- 15 ENV 배너 -->
+<section class="slide" data-title="같은 코드에서 배너가 생기는 이유">
+  <div class="kick">같은 코드, 다른 ENV</div>
+  <h2>배너를 만드는 건 코드가 아니라 ENV 값입니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="col" style="flex:.8">
+      <p style="font-size:19px;line-height:1.55;color:var(--sub)"><code>app/main.py</code>는 화면을 보낼 때 ENV 값을 읽습니다.</p>
+      <div class="card"><p style="color:var(--ink)"><code>production</code> 또는 <code>local</code> → 배너 없음<br>그 밖의 값 → "테스트 환경 (값)" 배너</p></div>
+      <div style="display:flex;flex-direction:column;gap:8px"><span class="small">서비스에 넣은 ENV 값 바꿔 보기</span><span class="seg" id="envseg"><button data-e="local">local</button><button data-e="staging" class="on">staging</button><button data-e="production">production</button><button data-e="qa">qa</button></span></div>
+      <div class="call" id="envmsg"></div>
+    </div>
+    <div class="browser" style="flex:1.2">
+      <div class="bchrome"><i></i><i></i><i></i><div class="burl" id="envurl"></div></div>
+      <div class="banner" id="envban"></div>
+      <div class="appbody">
+        <div class="appmain"><h3>캐릭터 만들기</h3><div class="avatar"><div></div><div></div><div></div></div><div class="fake" style="width:80%"></div><div class="fake" style="width:55%"></div><div class="fake" style="width:68%"></div></div>
+        <div class="turn" id="envturn"><b>"이번 턴" 패널</b>개발용 정보</div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">staging에 올린 코드는 production과 똑같은 main 코드인데, 주소를 열면 production에 없던 배너가 나타납니다. 이유는 코드가 아니라 서비스에 넣은 환경변수 ENV가 다르기 때문입니다.
+app/main.py는 ENV 값을 읽어서, production이거나 local이면 배너를 붙이지 않고 그 밖의 값이면 '테스트 환경 (값)' 배너를 붙입니다. (버튼을 눌러 local, staging, production, qa를 차례로 보여 주기)
+코드는 하나로 두고 환경마다 설정값만 다르게 주는 것, 이것이 환경을 나누는 기본 구조입니다. 뒤에서 만들 배포 워크플로도 GitHub 환경마다 ENV 값을 따로 넣어 배포합니다.
+그래서 production에는 반드시 ENV=production이 들어가야 합니다. 그래야 배너가 없고, 개발용 '이번 턴' 패널 정보도 사용자에게 나가지 않습니다.</aside>
+</section>
+
+<!-- 16 퀴즈2 -->
+<section class="slide" data-title="퀴즈 · staging에만 배너가 보이는 이유" data-quiz="1">
+  <div class="quiz" data-q="q2"></div>
+  <aside class="notes">정답은 B, staging 서버의 ENV 값이 staging으로 설정되어 있기 때문입니다.
+A처럼 '브랜치에 배너 코드가 따로 있다'고 생각하기 쉬운데, 2단계에서 staging 서비스는 main 브랜치 코드로 만들었습니다. 코드는 같고 설정만 다릅니다.</aside>
+</section>
+
+<!-- 17 3단계 -->
+<section class="slide" id="step3" data-title="3단계 · GitHub 환경과 배포 승인">
+  <div class="kick">3단계 · GitHub Settings › Environments</div>
+  <h2>GitHub에도 두 환경을 만들고, production에만 승인자를 겁니다</h2>
+  <div class="row" style="margin-top:12px">
+    <div class="card grow stg" style="border-top:5px solid var(--stg)"><span class="envtag">staging</span>
+      <p style="margin-top:10px">보호 규칙 없음</p>
+      <p>변수 <code>SERVICE=friend-agent-staging</code></p><p>변수 <code>ENV=staging</code></p></div>
+    <div class="card grow prd" style="border-top:5px solid var(--prd)"><span class="envtag">production</span>
+      <p style="margin-top:10px">Required reviewers: 내 계정 (Prevent self-review 꺼 둠)</p>
+      <p>변수 <code>SERVICE=friend-agent</code></p><p>변수 <code>ENV=production</code></p></div>
+  </div>
+  <div class="card" style="margin-top:16px;display:flex;gap:18px;align-items:center">
+    <label class="tog" style="font-size:17px;flex:none"><input type="checkbox" id="bypass" checked style="accent-color:var(--stg)">Allow administrators to bypass configured protection rules</label>
+    <p id="bypassmsg" style="font-size:18px"></p>
+  </div>
+  <p class="small" style="margin-top:12px">저장소 공통 변수(GCP_PROJECT_ID, WIF_PROVIDER, DEPLOY_SA, RUNTIME_SA, BUILD_SA)는 건드리지 않습니다. 공개 저장소에서는 이 기능을 무료로 쓸 수 있습니다.</p>
+  <aside class="notes">3단계는 GitHub 쪽에 두 환경을 만드는 일입니다. GitHub Environments는 환경마다 변수와 배포 규칙을 따로 두는 기능입니다.
+staging 환경에는 서비스 이름과 ENV 값만 넣고, production 환경에는 여기에 더해 승인자를 지정합니다. 승인자가 있는 환경의 배포는 승인 전까지 기다립니다. 혼자 하는 실습이라 승인자는 나 자신이고, 내가 올린 배포를 내가 승인할 수 있게 Prevent self-review는 꺼 둡니다.
+(체크 상자를 켰다 끄며) 주의할 점: 환경은 처음부터 관리자가 보호 규칙을 건너뛸 수 있게 되어 있습니다. 그러면 저장소 주인인 나는 승인 없이도 배포할 수 있습니다. 규칙을 나에게도 적용하려면 production 환경 화면에서 이 칸을 끕니다.
+명령으로 할 때는 gh api로 환경을 만들고, gh variable set으로 환경별 변수를 넣습니다. 에이전트에게 맡길 때는 저장소 공통 변수는 건드리지 말라고 적어 둡니다.</aside>
+</section>
+
+<!-- 18 4단계 -->
+<section class="slide" id="step4" data-title="4단계 · 환경을 나누는 배포 워크플로">
+  <div class="kick">4단계 · deploy-envs.yml</div>
+  <h2>브랜치가 환경을 고르고, 환경 변수가 대상 서비스를 정합니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="col" style="flex:1.05">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="small">커밋이 들어온 브랜치</span><span class="seg" id="brseg"><button data-b="staging" class="on">staging</button><button data-b="main">main</button><button data-b="envs">envs</button></span></div>
+      <div class="col" id="brout" style="gap:8px"></div>
+    </div>
+    <div class="col" style="flex:.95">
+      <pre class="cmd" style="font-size:14px">git switch main
+git pull
+git switch -c staging
+git push -u origin staging
+
+git switch -c envs
+cp starter/workflows/deploy-envs.yml \
+   .github/workflows/deploy.yml
+git add .github/workflows/deploy.yml
+git commit -m "…"
+git push -u origin envs
+gh pr create <span style="color:#FFD86B">--base staging</span> …</pre>
+      <div class="call red">PR 대상이 main이 아니라 <b>staging</b>인지 확인합니다. 이 단계는 PR만 만들고 머지하지 않습니다.</div>
+    </div>
+  </div>
+  <aside class="notes">4단계에서는 배포 워크플로를 두 환경용으로 바꿉니다. 템플릿의 deploy-envs.yml로 .github/workflows/deploy.yml을 바꾸는 것입니다.
+이 워크플로는 staging이나 main 브랜치에 커밋이 들어오면 먼저 ci.yml의 테스트를 불러 돌리고(needs: test), 통과해야 배포 작업을 시작합니다. 배포 작업은 브랜치가 main이면 production, 아니면 staging 환경으로 실행되고, 서비스 이름과 ENV는 그 환경의 변수에서 읽습니다.
+(왼쪽 버튼으로 staging, main, envs를 바꿔 보기) envs 같은 작업 브랜치에 push하면 이 배포 워크플로는 돌지 않습니다. PR의 CI 테스트만 돕니다.
+명령 순서: main을 최신으로 받고 staging 브랜치를 만들어 올립니다. 그다음 envs 브랜치에서 파일을 바꾸고 staging으로 가는 PR을 만듭니다. PR 대상이 main이 아니라 staging인지 꼭 보고, 이 단계에서는 아직 머지하지 않습니다.</aside>
+</section>
+
+<!-- 19 퀴즈5 -->
+<section class="slide" data-title="퀴즈 · staging 서비스에만 배포되는 이유" data-quiz="1">
+  <div class="quiz" data-q="q5"></div>
+  <aside class="notes">정답은 A. 배포 워크플로가 브랜치를 보고 staging 환경을 고르고, 그 환경의 SERVICE 변수 값 friend-agent-staging을 쓰기 때문입니다.
+교안 본문 끝의 퀴즈도 같은 내용입니다. D는 그럴듯하지만, production 승인자는 production 환경의 배포만 멈춥니다. staging 브랜치 변경은 애초에 production 환경으로 배포되지 않습니다.</aside>
+</section>
+
+<!-- 20 5단계 -->
+<section class="slide" id="step5" data-title="5단계 · staging에 머지하고 확인">
+  <div class="kick">5단계 · staging 머지</div>
+  <h2>staging만 새 커밋으로 바뀌었는지 세 곳에서 확인합니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="col" style="flex:1.1" id="chk5">
+      <button class="chk"><b>✓</b><span><b>Actions 탭</b>: test 작업 다음에 deploy 작업이 <b>staging 환경</b>으로 돌았다</span></button>
+      <button class="chk"><b>✓</b><span><b>staging 주소/version</b>: commit이 머지로 staging에 새로 생긴 커밋의 SHA로 바뀌었다</span></button>
+      <button class="chk"><b>✓</b><span><b>production 주소/version</b>: commit이 바뀌지 않았다</span></button>
+      <div class="call green" id="chk5msg" hidden>staging 배포 확인 끝. 이제 main으로 보낼 차례입니다.</div>
+      <p class="small">주소 모양이 달라도 같은 서비스입니다: deploy 실행이 찍는 <code>friend-agent-staging-…-uc.a.run.app</code>와 gcloud가 알려 준 <code>friend-agent-staging-&lt;PROJECT_NUMBER&gt;.us-central1.run.app</code></p>
+    </div>
+    <div class="col" style="flex:.9">
+      <div style="display:flex;gap:10px;align-items:center"><span class="seg" id="verseg"><button data-v="0" class="on">머지 전</button><button data-v="1">머지 후</button></span><span class="small">/version 비교 (예시 SHA)</span></div>
+      <div><div class="verlabel" style="color:var(--stg)">staging /version</div><div class="ver" id="vstg"></div></div>
+      <div><div class="verlabel" style="color:var(--prd)">production /version</div><div class="ver" id="vprd"></div></div>
+      <pre class="cmd" style="font-size:14px">gh pr checks --watch &amp;&amp; \
+  gh pr merge --merge --delete-branch
+gh run watch</pre>
+    </div>
+  </div>
+  <aside class="notes">5단계: 4단계 PR의 상태 체크가 통과하면 staging에 머지합니다. 머지하는 순간 staging 브랜치에 커밋이 생기고, 방금 넣은 새 배포 워크플로가 처음으로 돕니다.
+test 작업으로 테스트를 먼저 돌리고, 통과하면 deploy 작업이 브랜치 이름을 보고 staging 환경을 골라 friend-agent-staging만 새 커밋으로 바꿉니다. production인 friend-agent는 그대로입니다.
+(왼쪽 항목을 하나씩 눌러 체크) 확인할 곳은 세 곳: Actions 탭, staging의 /version, production의 /version입니다. (오른쪽 '머지 후'를 눌러 staging의 commit만 바뀌는 모습을 보여 주기)
+여기서 envs 작업 브랜치는 머지할 때 지웁니다(--delete-branch). 명령에서 no checks reported가 나오면 체크가 아직 만들어지기 전이니 몇 초 뒤 다시 실행합니다.</aside>
+</section>
+
+<!-- 21 6단계 -->
+<section class="slide" id="step6" data-title="6단계 · main 머지와 production 배포 승인">
+  <div class="kick">6단계 · 배포 승인은 화면에서 직접</div>
+  <h2>main에 머지하면 deploy 작업이 승인을 기다립니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="col" style="flex:1.2">
+      <div class="gh" id="gh">
+        <div class="ghhead"><b>deploy</b> · Merge pull request #12 from your-id/staging <span class="small">(예시)</span></div>
+        <div class="ghjobs"><div class="job"><span class="dot g"></span>test</div><span style="color:#9AA1B0">→</span><div class="job" id="ghjob"><span class="dot y"></span>deploy</div></div>
+        <div id="ghbody"></div>
+      </div>
+      <button class="btn ghost" id="ghreset" style="align-self:flex-start">처음으로</button>
+    </div>
+    <div class="col" style="flex:.8">
+      <div class="call">승인 전에 실행 제목이 <b>방금 머지한 PR</b>인지 봅니다.</div>
+      <div class="call red"><b>Start all waiting jobs</b>는 관리자 우회 버튼입니다. 누르지 않습니다.</div>
+      <div class="call">배포 승인은 <b>에이전트에게 맡기지 않고</b> GitHub 화면에서 직접 누릅니다.</div>
+      <div class="call green">main 머지 때는 <code>--delete-branch</code>를 붙이지 않습니다. 앞으로도 모든 변경이 staging을 거쳐 갑니다.</div>
+    </div>
+  </div>
+  <aside class="notes">6단계: staging에서 확인한 변경을 production으로 내보냅니다. staging 브랜치를 그대로 main으로 보내는 PR을 올리고, 상태 체크가 통과하면 머지합니다. 이때 staging 브랜치는 지우지 않습니다. 앞으로도 모든 변경이 staging을 거쳐 main으로 가기 때문입니다.
+이번에는 deploy 실행이 deploy 작업 앞에서 멈추고 Review deployments 버튼이 나타납니다. production 환경에 승인자를 걸어 두었기 때문입니다.
+(모형에서 Start all waiting jobs를 먼저 눌러 경고를 보여 주고, 그다음 Review deployments → production 체크 → Approve and deploy 순서로 시연)
+승인이 끝나면 production 주소의 /version에서 commit이 main에 새로 생긴 머지 커밋으로 바뀌었는지, 배너가 없는지 확인합니다. 이 SHA는 staging의 commit과 다르지만, 머지 커밋이라 그런 것이고 코드 내용은 staging과 같습니다.
+참고: 이 PR의 상태 체크 목록에는 staging 배포 때 돈 test / test, deploy도 함께 보입니다. 머지 전에는 PR에서 돈 test가 통과했는지 보면 됩니다.</aside>
+</section>
+
+<!-- 22 퀴즈6 -->
+<section class="slide" data-title="퀴즈 · production 배포 승인" data-quiz="1">
+  <div class="quiz" data-q="q6"></div>
+  <aside class="notes">정답은 B. production 환경의 승인자가 GitHub에서 배포를 승인해야 deploy 작업이 시작됩니다.
+D가 함정입니다. Start all waiting jobs는 관리자 우회 버튼이라 승인 없이 배포가 시작됩니다. '정상적인 승인 절차'가 아닙니다. C도 틀립니다. 승인자는 production 환경에만 걸었으니 staging 머지에는 승인이 필요 없습니다.</aside>
+</section>
+
+<!-- 23 퀴즈7 -->
+<section class="slide" data-title="퀴즈 · staging 브랜치는 어떻게?" data-quiz="1">
+  <div class="quiz" data-q="q7"></div>
+  <aside class="notes">마지막 교안 퀴즈입니다. 정답은 C, 유지합니다.
+5단계의 envs 같은 작업 브랜치는 머지하며 지우지만, staging 브랜치는 이후 모든 변경이 거쳐 가는 길이라 지우지 않습니다. 그래서 6단계 명령에는 --delete-branch가 없습니다.</aside>
+</section>
+
+<!-- 24 OX -->
+<section class="slide" data-title="퀴즈 · 실행 전 확인 OX" data-quiz="1">
+  <div class="quiz" data-x="x1"></div>
+  <aside class="notes">마무리 OX입니다. 교안에서 '실행 전에 봅니다'라고 강조한 지점들만 모았습니다. 한 줄씩 읽고 조별로 O나 X를 외치게 한 뒤 누르면 바로 정답과 이유가 나옵니다.
+정답: 1 X(프로젝트 전체 권한), 2 O, 3 X(대상은 staging), 4 X(staging 브랜치는 유지), 5 O, 6 X(머지 커밋이라 SHA는 다르고 코드는 같음).</aside>
+</section>
+
+<!-- 25 정리 -->
+<section class="slide dark" data-title="정리와 조별 점수">
+  <div class="kick">정리</div>
+  <h2 style="color:#fff">코드는 하나, 설정은 환경마다, 게이트는 세 곳</h2>
+  <div class="row grow" style="margin-top:18px;gap:40px">
+    <div class="col" style="flex:1.1;gap:16px">
+      <div style="font-size:20px;line-height:1.55"><b style="color:var(--gate)">환경</b><br>dev는 로컬, staging은 내보내기 전 확인, production은 실제 사용자. 같은 코드에 ENV, 서비스 이름, 키, 인스턴스만 다르게.</div>
+      <div style="font-size:20px;line-height:1.55"><b style="color:var(--gate)">흐름</b><br>작업 브랜치 → CI → staging 자동 배포·직접 확인 → CI 다시 → main → 배포 승인 → production.</div>
+      <div style="font-size:20px;line-height:1.55"><b style="color:var(--gate)">실행 전에 볼 것</b><br>시크릿 하나에만 권한, -staging 이름, PR 대상 staging, staging 브랜치 유지, 우회 버튼 금지.</div>
+      <p class="small" style="color:#8A90A0">참고 자료: GitHub Docs의 Managing environments for deployment, Reusing workflows</p>
+    </div>
+    <div class="col" style="flex:.9;gap:12px">
+      <div style="font-size:17px;font-weight:700;color:#B9BFCC">조별 점수</div>
+      <div id="finalScore" class="col" style="gap:12px;flex:none"></div>
+      <button class="btn ghost" id="openScore" style="align-self:flex-start">점수판 열기</button>
+    </div>
+  </div>
+  <aside class="notes">정리하겠습니다. 세 문장으로 기억하시면 됩니다.
+첫째, 코드는 하나이고 환경마다 설정만 다르다. ENV 값, 서비스 이름, LLM 키, 최대 인스턴스가 대표적입니다.
+둘째, 변경은 CI 테스트, staging에서의 직접 확인, 다시 CI 테스트, 배포 승인을 거쳐서만 production에 나간다.
+셋째, 실행 전에 이름과 대상을 본다. 시크릿 하나에만 권한을 주고, -staging 이름을 확인하고, PR 대상을 보고, 우회 버튼은 누르지 않습니다.
+다음 섹션 5에서는 브랜치 보호 규칙을 걸어서, CI 테스트가 실패하면 머지 버튼이 실제로 막히게 만듭니다. 오른쪽은 오늘 퀴즈 점수입니다. 수고하셨습니다.</aside>
+</section>
+
+</div></div>
+<div id="notes"></div>
+<div id="side">
+  <div class="clock"><span id="clk">00:00</span><button id="clkgo">시작</button><button id="clkre">초기화</button></div>
+  <div><div class="lbl">지금</div><div class="now" id="snow"></div></div>
+  <div class="lbl">발표자 노트</div>
+  <div class="snotes" id="snotes"></div>
+  <div class="next" id="snext"></div>
+  <div id="nextPrev"><div id="nextCanvas"></div></div>
+</div>
+<div id="tools">
+  <button id="prev" aria-label="이전 슬라이드">←</button><span id="count"></span><button id="next" aria-label="다음 슬라이드">→</button>
+  <span class="sp"></span>
+  <button id="bNotes">노트 N</button><button id="bPres">발표자 보기 P</button><button id="bScore">점수판 S</button><button id="bList">목록 O</button><button id="bAud">청중 화면 H</button><button id="bFull">전체 화면 F</button><button id="bSync">두 창 연결</button>
+  <span id="syncBadge" hidden>● 다른 창과 연결됨</span>
+  <span class="hint">퀴즈 화면에서 A~D 키로 답 고르기</span>
+</div>
+</div>
+
+<div class="ov" id="ovList" hidden><div class="ovbox"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 style="margin:0">슬라이드 목록</h2><button class="btn ghost" data-close>닫기</button></div><div class="ovlist" id="ovItems"></div><p class="small" style="margin-top:10px">노란 칸은 퀴즈 슬라이드입니다.</p></div></div>
+<div class="ov" id="ovSync" hidden><div class="ovbox" style="width:min(600px,100%)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><h2 style="margin:0">두 창으로 발표하기</h2><button class="btn ghost" data-close>닫기</button></div>
+<p class="small">같은 브라우저에서 이 덱을 두 번 열면 두 창이 함께 움직입니다. 슬라이드 넘기기, 퀴즈 답, 시뮬레이터 조작, 점수가 서로 따라갑니다. 노트와 발표자 보기는 창마다 따로입니다.</p>
+<ol class="steps">
+<li>이 창을 프로젝터 쪽 모니터에 둡니다.</li>
+<li><span class="kbd">P</span>를 누르면 발표자 노트 창(시계, 지금 슬라이드, 다음 슬라이드, 노트)이 새로 열리고, 이 창은 전체 화면 청중 화면이 됩니다.</li>
+<li>노트 창을 노트북 화면으로 옮겨 진행합니다. 노트 창에서 넘기거나 누르면 청중 화면도 똑같이 바뀝니다.</li>
+</ol>
+<p class="small">새 창이 막혀 있으면 이 창 오른쪽에 노트가 나옵니다. 그럴 때는 같은 링크를 같은 브라우저의 새 창에서 직접 한 번 더 열어도 됩니다(프로젝터 쪽 창에서 <span class="kbd">H</span>, <span class="kbd">F</span>). 다른 브라우저나 다른 컴퓨터끼리는 연결되지 않습니다.</p>
+<div class="syncstat" id="syncStat"></div></div></div>
+<div id="toast" hidden></div>
+<div class="ov" id="ovScore" hidden><div class="ovbox" style="width:min(520px,100%)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">조별 점수판</h2><button class="btn ghost" data-close>닫기</button></div><p class="small">퀴즈 화면에서 맞힌 조 버튼을 누르면 1점씩 올라갑니다. 여기서 이름을 고치고 점수를 직접 조정할 수 있습니다.</p><div id="sbRows"></div><div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn ghost" id="sbAdd">조 추가</button><button class="btn ghost" id="sbDel">마지막 조 빼기</button><span style="flex:1"></span><button class="btn ghost" id="sbReset">점수 모두 지우기</button></div><p class="small" id="sbConfirm" hidden style="margin-top:8px;color:var(--bad)">한 번 더 누르면 모든 점수가 지워집니다.</p></div></div>
+
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const L='ABCD';
+/* 읽기 모드: <html data-mode="reader"> 로 열면 혼자 넘겨 보는 덱(발표자 기능 숨김, 해설 표시) */
+const READER=document.documentElement.dataset.mode==='reader';
+/* 두 창 동기화: 같은 브라우저의 같은 덱끼리 BroadcastChannel로 주고받는다 */
+const sync={ch:null,remote:false,ready:false,log:[],got:false,last:0,id:Math.random().toString(36).slice(2)};
+if(!READER){try{sync.ch=new BroadcastChannel('sp-deck-sync')}catch(e){}}
+const post=m=>{if(!sync.ch||sync.remote||!sync.ready)return;m.from=sync.id;try{sync.ch.postMessage(m)}catch(e){}};
+
+/* ---------- 퀴즈 데이터 ---------- */
+const QZ={
+ q1:{tag:'교안 퀴즈 1',q:'dev, staging, production의 역할을 올바르게 설명한 것은?',o:['dev는 실제 사용자 서비스, staging은 개발 환경, production은 테스트 환경이다.','dev는 로컬 개발, staging은 배포 전 확인, production은 실제 사용자 서비스다.','dev와 staging은 같은 환경이며 production만 별도 환경이다.','세 환경은 서로 다른 코드를 실행해야 한다.'],a:1,ex:'dev는 로컬 개발, staging은 배포 전 확인, production은 실제 서비스 환경으로 사용한다. 세 환경은 같은 코드를 실행하고 설정만 다르다.'},
+ q2:{tag:'교안 퀴즈 2',q:'같은 코드인데 staging 화면에 테스트 환경 배너가 표시되는 이유는?',o:['staging 브랜치에만 배너 코드가 있기 때문이다.','staging 서버의 <code>ENV</code> 값이 <code>staging</code>으로 설정되어 있기 때문이다.','staging 서비스가 production보다 먼저 만들어졌기 때문이다.','staging에는 CI 테스트가 실행되지 않기 때문이다.'],a:1,ex:'같은 코드라도 <code>ENV=staging</code> 설정에 따라 배너를 표시한다. production이나 local이면 배너가 없다.'},
+ q3:{tag:'교안 퀴즈 3',q:'staging 전용 LLM API 키를 사용하는 주된 이유는?',o:['staging에서 쓴 비용이 production 키의 한도를 소모하지 않도록 하고, 키 노출 위험을 분리하기 위해서다.','staging에서만 다른 애플리케이션 코드를 실행하기 위해서다.','production 배포 승인을 자동으로 받기 위해서다.','staging 서비스의 최대 인스턴스를 늘리기 위해서다.'],a:0,ex:'비용 한도를 분리하고, 키가 노출될 때 두 환경이 함께 영향을 받는 위험을 줄인다.'},
+ q4:{tag:'교안 퀴즈 4',q:'staging에서 공개 서비스를 사용할 때 비용을 제한하는 설정으로 알맞은 것은?',o:['staging API 키를 production과 공유하고 최대 인스턴스를 제한 없이 둔다.','API 사용 한도를 낮게 설정하고 최대 인스턴스를 1개로 둔다.','staging 서비스에 production의 LLM 시크릿을 연결한다.','staging 서비스를 로그인 전용으로 바꾸고 테스트를 생략한다.'],a:1,ex:'staging은 API 사용 한도를 낮추고 최대 인스턴스를 1개로 둔다.'},
+ q5:{tag:'교안 퀴즈 5',q:'<code>staging</code> 브랜치의 변경이 <code>friend-agent-staging</code>에 배포되는 이유는?',o:['배포 워크플로가 staging 환경을 선택하고, 그 환경의 <code>SERVICE</code> 변수 값을 사용하기 때문이다.','staging 서버가 production 서버보다 먼저 생성되었기 때문이다.','staging 브랜치에는 테스트가 없기 때문이다.','production 환경의 승인자가 staging 배포까지 승인하기 때문이다.'],a:0,ex:'브랜치에 따라 배포 환경을 고르고, 환경별 <code>SERVICE</code> 변수로 대상 서비스를 지정한다.'},
+ q6:{tag:'교안 퀴즈 6',q:'production 배포 승인에 대한 설명으로 맞는 것은?',o:['<code>main</code>에 머지되는 즉시 승인 없이 production 배포가 끝난다.','production 환경의 승인자가 GitHub에서 배포를 승인해야 deploy 작업이 시작된다.','staging에 머지할 때마다 production 승인이 필요하다.','<code>Start all waiting jobs</code>를 눌러야 정상적인 승인 절차가 완료된다.'],a:1,ex:'production 환경에 설정된 승인자가 배포를 승인하면 deploy 작업을 진행한다. Start all waiting jobs는 승인을 건너뛰는 관리자 우회 버튼이다.'},
+ q7:{tag:'교안 퀴즈 7',q:'staging에서 main으로 PR을 머지할 때 staging 브랜치는 어떻게 해야 하는가?',o:['main 머지와 함께 삭제한다.','production 배포 승인 뒤 삭제한다.','이후 변경도 staging을 거쳐 main으로 보내므로 유지한다.','staging 배포가 완료되기 전에 삭제한다.'],a:2,ex:'이후 변경도 staging을 거쳐 main으로 보내므로 staging 브랜치를 유지한다. 그래서 6단계 머지 명령에는 <code>--delete-branch</code>가 없다.'},
+ c1:{tag:'커스텀 퀴즈',custom:1,one:1,q:'friend-agent-runtime이 시크릿 llm-api-key-staging <u>하나만</u> 읽게 하려면 어느 명령을 실행해야 할까요?',o:['<code>gcloud projects add-iam-policy-binding &lt;PROJECT_ID&gt; --member "serviceAccount:friend-agent-runtime@…" --role roles/secretmanager.secretAccessor</code>','<code>gcloud secrets add-iam-policy-binding llm-api-key-staging --member "serviceAccount:friend-agent-runtime@…" --role roles/secretmanager.secretAccessor</code>'],a:1,ex:'<code>gcloud secrets</code>는 그 시크릿 하나에만 권한을 준다. <code>gcloud projects</code>는 프로젝트의 모든 시크릿을 읽을 수 있게 만든다. 이 단계부터는 값이 아니라 이름만 오가므로 명령이나 에이전트로 해도 된다.'}
+};
+const ORD={o1:{tag:'커스텀 퀴즈 · 순서 맞추기',q:'변경이 production까지 가는 순서대로 눌러 보세요.',items:['작업 브랜치에서 고치고 staging으로 PR','CI 테스트 통과 후 staging에 머지','friend-agent-staging에 자동 배포, 직접 써 보기','staging → main PR, 같은 CI 테스트 다시 통과','main에 머지, deploy 작업이 승인 대기','배포 승인 → friend-agent 반영'],show:[3,0,5,2,4,1]}};
+const SRT={s1:{tag:'커스텀 퀴즈 · 분류',q:'staging과 production이 함께 쓰는 것과 따로 두는 것을 나눠 보세요.',hint:'항목을 누른 뒤 옮길 칸을 누르세요.',cols:{s:'두 환경이 함께 쓰는 것',d:'환경마다 따로 두는 것'},items:[['서비스 이름','d'],['Google Cloud 프로젝트','s'],['ENV 값','d'],['리전 us-central1','s'],['LLM API 키 시크릿','d'],['런타임 서비스 계정','s'],['최대 인스턴스','d'],['배포·빌드 서비스 계정, Workload Identity 설정','s'],['배포되는 브랜치','d'],['배포 승인 규칙','d']]}};
+const OX={x1:{tag:'커스텀 퀴즈 · OX',q:'실행 전에 보는 것, 맞으면 O 틀리면 X',rows:[
+ ['<code>gcloud projects add-iam-policy-binding</code>으로 권한을 주면 시크릿 하나만 읽을 수 있다.',0,'프로젝트의 모든 시크릿을 읽게 된다. 시크릿 하나는 gcloud secrets.'],
+ ['staging 서비스를 만들기 전에 서비스 이름과 시크릿 이름 끝이 -staging인지 본다.',1,'이름을 잘못 쓰면 production 서비스 설정이 바뀐다.'],
+ ['4단계에서 워크플로를 바꾸는 PR의 대상(base)은 main이다.',0,'대상은 staging. 이 단계는 PR만 만들고 머지하지 않는다.'],
+ ['staging을 main에 머지할 때 --delete-branch로 staging 브랜치를 정리한다.',0,'앞으로도 모든 변경이 staging을 거치므로 유지한다.'],
+ ['production 배포 승인은 에이전트에게 맡기지 않고 GitHub 화면에서 직접 누른다.',1,'에이전트에게는 승인 대기 중인 실행 주소만 알려 달라고 한다.'],
+ ['승인 뒤 production /version의 commit은 staging /version의 commit과 같은 SHA다.',0,'main에 새 머지 커밋이 생겨 SHA는 다르다. 코드 내용은 같다.']]}};
+
+/* ---------- 점수 상태 ---------- */
+let S=store.get('sp-deck-score',null);
+if(!S||!Array.isArray(S.teams))S={teams:['1조','2조','3조','4조'],aw:{},adj:[0,0,0,0]};
+if(!S.adj)S.adj=S.teams.map(()=>0);
+const save=()=>{store.set('sp-deck-score',S);post({t:'score',S})};
+const score=i=>Object.values(S.aw).reduce((n,arr)=>n+(arr.includes(i)?1:0),0)+(S.adj[i]||0);
+function awardHTML(id){return `<div class="award" data-aw="${id}" hidden><span>맞힌 조 점수 주기</span>${S.teams.map((t,i)=>`<button class="chip${(S.aw[id]||[]).includes(i)?' on':''}" data-t="${i}"></button>`).join('')}</div>`}
+function fillAward(el){const id=el.dataset.aw;el.querySelectorAll('.chip').forEach(c=>{c.textContent=S.teams[+c.dataset.t]})}
+function refreshAwards(){$$('.award').forEach(a=>{const id=a.dataset.aw,wasHidden=a.hidden;a.outerHTML=awardHTML(id)});$$('.award').forEach(a=>{fillAward(a);const q=a.closest('.quiz');if(q&&q.dataset.revealed)a.hidden=false});renderFinal()}
+document.addEventListener('click',e=>{const c=e.target.closest('.award .chip');if(!c)return;const id=c.closest('.award').dataset.aw,t=+c.dataset.t;const arr=S.aw[id]||(S.aw[id]=[]);const k=arr.indexOf(t);if(k<0)arr.push(t);else arr.splice(k,1);c.classList.toggle('on',k<0);save();renderFinal();renderSB()});
+
+/* ---------- 타이머 ---------- */
+let tInt=null,tEl=null;
+function stopTimer(){if(tInt){clearInterval(tInt);tInt=null}if(tEl){tEl.textContent='';tEl.classList.remove('timeup');tEl=null}}
+const QSEC=60;
+function startTimer(span){stopTimer();let left=QSEC;tEl=span;span.textContent=left+'초';tInt=setInterval(()=>{left--;span.textContent=left>0?left+'초':'시간 끝';if(left<=0){clearInterval(tInt);tInt=null;span.classList.remove('timeup');void span.offsetWidth;span.classList.add('timeup')}},1000)}
+function head(tag,custom){return `<div class="qhead"><span class="qtag${custom?' custom':''}">${tag}</span><button class="btn ghost tbtn">타이머 멈춤·다시</button><span class="tleft"></span><span style="flex:1"></span><button class="btn ghost act">정답 보기</button><button class="btn ghost rst">다시</button></div>`}
+document.addEventListener('click',e=>{const b=e.target.closest('.tbtn');if(!b)return;const sp=b.parentNode.querySelector('.tleft');if(tEl===sp&&tInt){clearInterval(tInt);tInt=null;sp.textContent='멈춤';return}startTimer(sp)});
+
+/* ---------- 객관식 ---------- */
+function mc(el){const id=el.dataset.q,q=QZ[id];
+ el.innerHTML=head(q.tag,q.custom)+`<h3 class="qq">${q.q}</h3><div class="opts${q.one?' one':''}">${q.o.map((t,i)=>`<button class="opt" data-i="${i}"><b>${L[i]}</b><span>${t}</span></button>`).join('')}</div><div class="ex" hidden><b>정답 ${L[q.a]}</b> · ${q.ex}</div>`+awardHTML(id);
+ fillAward(el.querySelector('.award'));
+ const pick=i=>{el.dataset.revealed=1;el.querySelectorAll('.opt').forEach((o,k)=>{o.classList.remove('right','wrong','dim');if(k===q.a)o.classList.add('right');else if(k===i)o.classList.add('wrong');else o.classList.add('dim')});el.querySelector('.ex').hidden=false;el.querySelector('.award').hidden=false;stopTimer()};
+ el._pick=pick;
+ el.querySelectorAll('.opt').forEach(o=>o.onclick=()=>pick(+o.dataset.i));
+ el.querySelector('.act').onclick=()=>pick(-1);
+ el.querySelector('.rst').onclick=()=>{delete el.dataset.revealed;mc(el)};
+}
+/* ---------- 순서 ---------- */
+function ord(el){const id=el.dataset.o,q=ORD[id];let seq=[];
+ el.innerHTML=head(q.tag,1)+`<h3 class="qq">${q.q}</h3><div class="olist">${q.show.map(i=>`<button class="oitem" data-i="${i}"><b>?</b><span>${q.items[i]}<small></small></span></button>`).join('')}</div><div class="ex" hidden></div>`+awardHTML(id);
+ fillAward(el.querySelector('.award'));
+ const items=[...el.querySelectorAll('.oitem')];
+ const paint=()=>items.forEach(b=>{const k=seq.indexOf(+b.dataset.i);b.classList.toggle('set',k>=0);b.querySelector('b').textContent=k>=0?k+1:'?'});
+ items.forEach(b=>b.onclick=()=>{if(el.dataset.revealed)return;const i=+b.dataset.i,k=seq.indexOf(i);if(k>=0)seq.splice(k,1);else seq.push(i);paint()});
+ el.querySelector('.act').onclick=()=>{el.dataset.revealed=1;let ok=0;items.forEach(b=>{const i=+b.dataset.i,k=seq.indexOf(i);const good=k===i;if(good)ok++;b.classList.add(good?'right':'wrong');b.querySelector('b').textContent=i+1;b.querySelector('small').textContent=good?'맞음':(k<0?'안 고름':'고른 순서 '+(k+1)+'번째')});const ex=el.querySelector('.ex');ex.hidden=false;ex.innerHTML=`<b>${ok} / ${items.length} 맞음</b> · CI 테스트는 staging 쪽과 main 쪽에서 두 번 돌고, main에 머지해도 승인 전에는 production이 바뀌지 않는다.`;el.querySelector('.award').hidden=false;stopTimer()};
+ el.querySelector('.act').textContent='채점';
+ el.querySelector('.rst').onclick=()=>{delete el.dataset.revealed;ord(el)};
+}
+/* ---------- 분류 ---------- */
+function srt(el){const id=el.dataset.s,q=SRT[id];const place=q.items.map(()=>'p');let sel=-1;
+ el.innerHTML=head(q.tag,1)+`<h3 class="qq" style="font-size:26px">${q.q} <span class="small">${q.hint}</span></h3><div class="pool" data-z="p"></div><div class="bins"><div class="bin" data-z="s"><h3>${q.cols.s}</h3><div class="inner"></div></div><div class="bin" data-z="d"><h3>${q.cols.d}</h3><div class="inner"></div></div></div><div class="ex" hidden></div>`+awardHTML(id);
+ fillAward(el.querySelector('.award'));
+ const zone=z=>z==='p'?el.querySelector('.pool'):el.querySelector(`.bin[data-z="${z}"] .inner`);
+ const paint=()=>{['p','s','d'].forEach(z=>zone(z).innerHTML='');q.items.forEach((it,i)=>{const b=document.createElement('button');b.className='sitem'+(i===sel?' sel':'');b.textContent=it[0];b.dataset.i=i;if(el.dataset.revealed)b.classList.add(place[i]===it[1]?'right':'wrong');zone(place[i]).appendChild(b)});el.querySelectorAll('.pool,.bin').forEach(z=>z.classList.toggle('target',sel>=0&&!el.dataset.revealed))};
+ el.addEventListener('click',e=>{if(el.dataset.revealed)return;const it=e.target.closest('.sitem');if(it){const i=+it.dataset.i;sel=sel===i?-1:i;paint();return}const z=e.target.closest('.pool,.bin');if(z&&sel>=0){place[sel]=z.dataset.z;sel=-1;paint()}});
+ el.querySelector('.act').textContent='채점';
+ el.querySelector('.act').onclick=()=>{el.dataset.revealed=1;sel=-1;let ok=0;q.items.forEach((it,i)=>{if(place[i]===it[1])ok++});paint();const ex=el.querySelector('.ex');ex.hidden=false;ex.innerHTML=`<b>${ok} / ${q.items.length} 맞음</b> · 프로젝트, 리전, 런타임 서비스 계정, 저장소 공통 변수는 함께 쓰고, 서비스 이름, 키 시크릿, 최대 인스턴스, ENV, 배포 브랜치, 승인 규칙은 따로 둔다.`;el.querySelector('.award').hidden=false;stopTimer()};
+ el.querySelector('.rst').onclick=()=>{delete el.dataset.revealed;srt(el)};
+ paint();
+}
+/* ---------- OX ---------- */
+function ox(el){const id=el.dataset.x,q=OX[id];
+ el.innerHTML=head(q.tag,1)+`<h3 class="qq" style="font-size:24px;margin:0">${q.q} <span class="small tally"></span></h3><div class="col" style="gap:6px">${q.rows.map((r,i)=>`<div class="oxrow" data-i="${i}"><b style="font-size:18px;width:22px">${i+1}</b><p>${r[0]}<span class="why" hidden></span></p><button class="oxb" data-v="1">O</button><button class="oxb" data-v="0">X</button></div>`).join('')}</div>`+awardHTML(id);
+ fillAward(el.querySelector('.award'));
+ let n=0,ok=0,shown=0;const tally=el.querySelector('.tally');
+ const reveal=(row,v)=>{if(row.classList.contains('done'))return;const r=q.rows[+row.dataset.i];row.classList.add('done');if(v!==null){row.classList.add(v===r[1]?'right':'wrong');row.querySelector(`.oxb[data-v="${v}"]`).classList.add('pick');n++;if(v===r[1])ok++}else{row.querySelector(`.oxb[data-v="${r[1]}"]`).classList.add('pick')}const w=row.querySelector('.why');w.hidden=false;w.textContent=(r[1]?'정답 O · ':'정답 X · ')+r[2];shown++;if(n)tally.textContent=`${ok} / ${n} 맞음`;if(shown===q.rows.length){el.dataset.revealed=1;el.querySelector('.award').hidden=false;stopTimer()}};
+ el.querySelectorAll('.oxrow').forEach(row=>row.querySelectorAll('.oxb').forEach(b=>b.onclick=()=>reveal(row,+b.dataset.v)));
+ el.querySelector('.act').onclick=()=>el.querySelectorAll('.oxrow').forEach(row=>reveal(row,null));
+ el.querySelector('.rst').onclick=()=>{delete el.dataset.revealed;ox(el)};
+}
+$$('.quiz[data-q]').forEach(mc);$$('.quiz[data-o]').forEach(ord);$$('.quiz[data-s]').forEach(srt);$$('.quiz[data-x]').forEach(ox);
+
+/* ---------- 슬라이드 2: 서버 1개/2개 ---------- */
+$$('#d2 .seg button').forEach(b=>b.onclick=()=>{$$('#d2 .seg button').forEach(x=>x.classList.toggle('on',x===b));$$('#d2 .lane').forEach(l=>l.hidden=l.dataset.v!==b.dataset.v)});
+
+/* ---------- 슬라이드 3: 환경 표 강조 ---------- */
+{const t=$('#envt');let f=0;$$('thead th[data-c]',t).forEach(th=>th.onclick=()=>{const c=+th.dataset.c;f=f===c?0:c;t.classList.toggle('f',f>0);$$('tr',t).forEach(tr=>[...tr.children].forEach((cell,k)=>{cell.classList.toggle('dim',f>0&&k>0&&k!==f);cell.classList.toggle('hl',f>0&&k===f&&cell.tagName==='TD')}))})}
+
+/* ---------- 슬라이드 5: 파이프라인 ---------- */
+const PN=[['작업 브랜치','dev · 내 컴퓨터'],['CI 테스트','게이트 ①',1],['staging 머지','staging 브랜치'],['friend-agent-staging','자동 배포'],['직접 써 보기','staging 주소'],
+ ['PR staging → main','상태 체크'],['CI 테스트 다시','게이트 ②',1],['main 머지','deploy 대기'],['배포 승인','게이트 ③',1],['friend-agent','production 반영']];
+const PLOG=[['고친 코드를 staging으로 가는 PR로 올림'],['CI 테스트 통과, 머지할 수 있음','CI 테스트 실패 → 머지 버튼이 막힘 (섹션 5 보호 규칙 뒤). staging도 production도 그대로'],['staging 브랜치에 머지 → 배포 워크플로 시작'],['friend-agent-staging에 자동 배포. production은 그대로'],['staging 주소에서 직접 써 봄: 문제 없음','직접 써 보다 문제 발견 → main으로 보내지 않고 다시 고침. 사용자는 영향 없음'],
+ ['staging 브랜치를 그대로 main으로 보내는 PR'],['같은 CI 테스트를 main 쪽에서 한 번 더 통과'],['main에 머지 → deploy 작업이 승인을 기다림'],['승인자가 Review deployments에서 승인','승인 보류 → main에는 들어왔지만 friend-agent는 그대로'],['friend-agent가 staging에서 확인한 코드로 바뀜']];
+{const pipe=$('#pipe');const rowH=(label,a,b)=>`<div class="prow"><div class="plabel">${label}</div>${PN.slice(a,b).map((p,k)=>(k?'<span class="pa">→</span>':'')+`<div class="pn${p[2]?' gate':''}" data-n="${a+k}"><b>${p[0]}</b><span>${p[1]}</span></div>`).join('')}</div>`;
+ pipe.innerHTML=rowH('staging까지',0,5)+rowH('production까지',5,10);
+ const nodes=$$('.pn',pipe),log=$('#plog');let timer=null;
+ const reset=()=>{clearTimeout(timer);timer=null;nodes.forEach(n=>n.className=n.className.replace(/ (on|done|fail)/g,''));log.innerHTML='<div>체크 상자를 바꿔 가며 변경을 보내 보세요.</div>'};
+ const add=(t,c)=>{const d=document.createElement('div');d.textContent=t;if(c)d.className=c;log.appendChild(d);while(log.children.length>6)log.firstChild.remove()};
+ $('#prun').onclick=()=>{reset();log.innerHTML='';const fail={1:$('#f-ci').checked,4:$('#f-look').checked,8:$('#f-hold').checked};let i=0;
+  const step=()=>{if(i>0)nodes[i-1].classList.replace('on','done');const n=nodes[i];n.classList.add('on');
+   if(fail[i]){n.classList.replace('on','fail');add('✕ '+PLOG[i][1],'x');return}
+   add((PN[i][2]?'✓ ':'· ')+PLOG[i][0],PN[i][2]?'o':'');i++;
+   if(i<nodes.length)timer=setTimeout(step,650);else{timer=setTimeout(()=>{n.classList.replace('on','done');add('✓ 세 게이트를 모두 지나 production에 나갔습니다','o')},450)}};
+  step()};
+ $('#preset').onclick=reset;
+ window._pipeReset=reset;}
+
+/* ---------- 슬라이드 11: 내 키 ---------- */
+$('#ownkey').onclick=()=>{const a=$('#ownkey .owna'),q=$('#ownkey .ownq');a.hidden=!a.hidden;q.hidden=!a.hidden};
+
+/* ---------- 슬라이드 14: 옵션 설명 ---------- */
+const FX={name:['서비스 이름','friend-agent-staging. 이름을 잘못 쓰면 production 서비스(friend-agent)의 설정이 바뀝니다.'],src:['--source .','저장소 루트의 소스로 빌드합니다. main 브랜치의 코드로 처음 한 번 만듭니다.'],reg:['--region us-central1','production과 같은 리전을 씁니다.'],pub:['--allow-unauthenticated','로그인 없이 누구나 열 수 있는 공개 설정. 서비스 권한 정책을 바꾸는 일이라 배포 서비스 계정에는 이 권한이 없습니다. 그래서 처음 한 번은 직접 만듭니다.'],sa:['--service-account','런타임 서비스 계정 friend-agent-runtime. 서비스가 실행되는 동안 쓰는 계정이고 production과 함께 씁니다.'],bsa:['--build-service-account','소스를 빌드할 때 쓰는 빌드 서비스 계정 friend-agent-builder.'],sec:['--update-secrets','LLM_API_KEY를 Secret Manager의 llm-api-key-staging 1번 버전에 연결합니다. -staging 쪽인지 꼭 확인합니다.'],env:['--set-env-vars ENV=staging','화면 위 테스트 환경 배너를 만드는 값. 받은 키가 Gemini 키라면 ENV=staging,LLM_PROVIDER=gemini로 바꿉니다.'],inst:['--min / --max-instances','최소 0, 최대 1. 공개 서비스라도 서버가 늘어나지 않게 막는 비용 방어입니다.']};
+{const box=$('#fexp'),def=box.innerHTML;$$('.flag').forEach(f=>f.onclick=()=>{const on=f.classList.contains('on');$$('.flag').forEach(x=>x.classList.remove('on'));if(on){box.innerHTML=def;return}f.classList.add('on');const d=FX[f.dataset.f];box.innerHTML='';const h=document.createElement('h3');h.textContent=d[0];const p=document.createElement('p');p.textContent=d[1];box.append(h,p)})}
+
+/* ---------- 슬라이드 15: ENV 배너 ---------- */
+{const set=e=>{const ban=$('#envban'),turn=$('#envturn'),msg=$('#envmsg');const none=e==='production'||e==='local';ban.hidden=none;ban.textContent='테스트 환경 ('+e+')';turn.hidden=e==='production';
+ $('#envurl').textContent=e==='local'?'http://localhost:8080':e==='production'?'https://friend-agent-….run.app':e==='staging'?'https://friend-agent-staging-….run.app':'https://friend-agent-'+e+'-….run.app';
+ msg.textContent=e==='production'?'ENV=production: 배너도 없고, 개발용 "이번 턴" 패널도 사용자에게 나가지 않습니다.':e==='local'?'ENV=local: 내 컴퓨터. 배너는 없습니다.':'ENV='+e+': production도 local도 아니므로 "테스트 환경 ('+e+')" 배너가 붙습니다.';
+ $$('#envseg button').forEach(b=>b.classList.toggle('on',b.dataset.e===e))};
+ $$('#envseg button').forEach(b=>b.onclick=()=>set(b.dataset.e));set('staging')}
+
+/* ---------- 슬라이드 17: 관리자 우회 ---------- */
+{const cb=$('#bypass'),m=$('#bypassmsg');const f=()=>{m.textContent=cb.checked?'켜짐(기본값): 저장소 주인인 나는 승인 없이도 배포할 수 있습니다.':'꺼짐: 나도 승인을 거쳐야 production에 배포됩니다.';m.style.color=cb.checked?'var(--bad)':'var(--good)'};cb.onchange=f;f()}
+
+/* ---------- 슬라이드 18: 브랜치 → 환경 ---------- */
+{const out=$('#brout');const step=(t,s)=>`<div class="card" style="padding:12px 16px${s?';border-color:'+s:''}"><p style="color:var(--ink);font-size:18px">${t}</p></div>`;
+ const set=b=>{$$('#brseg button').forEach(x=>x.classList.toggle('on',x.dataset.b===b));
+  if(b==='envs'){out.innerHTML=step('배포 워크플로는 <b>staging</b>이나 <b>main</b> 브랜치에 커밋이 들어올 때만 돕니다.')+step('envs는 작업 브랜치 → 배포 없음. PR을 올리면 CI 테스트만 돕니다.','#9AA1B0');return}
+  const prod=b==='main';const c=prod?'var(--prd)':'var(--stg)';
+  out.innerHTML=step(`① <b>test</b> 작업: ci.yml의 테스트를 불러 실행 (needs: test)`)+step(`② 브랜치가 main인가? → <b>${prod?'예':'아니오'}</b> → <span class="envtag ${prod?'prd':'stg'}">${prod?'production':'staging'}</span> 환경으로 deploy`)+step(`③ 환경 변수에서 읽기: <code>SERVICE=${prod?'friend-agent':'friend-agent-staging'}</code> <code>ENV=${prod?'production':'staging'}</code>`)+step(prod?'④ Required reviewers가 있으므로 <b>승인 전까지 대기</b> → 승인 뒤 <b>friend-agent</b> 배포':'④ 보호 규칙 없음 → 바로 <b>friend-agent-staging</b> 배포. production은 그대로',c)};
+ $$('#brseg button').forEach(x=>x.onclick=()=>set(x.dataset.b));set('staging')}
+
+/* ---------- 슬라이드 20: 체크리스트와 /version ---------- */
+{const items=$$('#chk5 .chk');items.forEach(b=>b.onclick=()=>{b.classList.toggle('on');$('#chk5msg').hidden=!items.every(x=>x.classList.contains('on'))});
+ const set=v=>{$$('#verseg button').forEach(x=>x.classList.toggle('on',x.dataset.v===v));$('#vstg').innerHTML=v==='1'?'{"commit": "<span class=\"chg\">a1b2c3d</span>"} <span class=\"ko\">← 새 SHA</span>':'{"commit": "7c8d9e0"}';$('#vprd').innerHTML='{"commit": "7c8d9e0"}'+(v==='1'?' <span class=\"ko\">← 그대로</span>':'')};
+ $$('#verseg button').forEach(x=>x.onclick=()=>set(x.dataset.v));set('0')}
+
+/* ---------- 슬라이드 21: 승인 모형 ---------- */
+{const body=$('#ghbody'),job=$('#ghjob');
+ const wait=()=>{job.innerHTML='<span class="dot y"></span>deploy · Waiting';body.innerHTML=`<div class="ghwait"><span style="flex:1"><b>Waiting for review</b><br>production needs approval to start deploying changes.</span><button class="ghbtn" id="ghrev">Review deployments</button></div><div class="ghrules"><span style="flex:1">Deployment protection rules</span><button class="ghbtn gray" id="ghskip">Start all waiting jobs</button></div>`;
+  $('#ghrev').onclick=dlg;$('#ghskip').onclick=()=>{const w=document.createElement('div');w.className='call red';w.style.margin='0 16px 16px';w.textContent='관리자 우회 버튼! 누르면 승인 없이 배포가 시작됩니다. 실습에서는 누르지 않습니다.';const old=body.querySelector('.call');if(old)old.remove();body.appendChild(w)}};
+ const dlg=()=>{body.innerHTML=`<div class="ghdlg"><b>Review pending deployments</b><label class="tog"><input type="checkbox" id="ghpc" style="accent-color:#1F883D">production</label><div style="display:flex;gap:8px"><button class="ghbtn" id="ghok" disabled style="opacity:.5">Approve and deploy</button><button class="ghbtn gray" id="ghno">Cancel</button></div></div>`;
+  const pc=$('#ghpc'),ok=$('#ghok');pc.onchange=()=>{ok.disabled=!pc.checked;ok.style.opacity=pc.checked?1:.5};$('#ghno').onclick=wait;
+  ok.onclick=()=>{job.innerHTML='<span class="dot y"></span>deploy · Running';body.innerHTML='<div class="ghwait" style="border-color:#9AA1B0;background:#F6F8FA">deploy 작업 실행 중…</div>';setTimeout(()=>{job.innerHTML='<span class="dot g"></span>deploy';body.innerHTML='<div class="ghwait" style="border-color:var(--good);background:#EAF5F0;display:block"><b>배포 완료</b><br>production /version → main의 새 머지 커밋 SHA. staging의 SHA와 다르지만 코드는 같고, 화면 위 배너는 없습니다.</div>'},1400)}};
+ $('#ghreset').onclick=wait;wait()}
+
+/* ---------- 마지막 슬라이드 점수 ---------- */
+function renderFinal(){const box=$('#finalScore');const sc=S.teams.map((t,i)=>score(i));const max=Math.max(1,...sc);box.innerHTML='';S.teams.forEach((t,i)=>{const r=document.createElement('div');r.className='score-row';const n=document.createElement('span');n.textContent=t;const tr=document.createElement('div');tr.className='score-track';tr.innerHTML=`<div class="score-fill" style="width:${sc[i]/max*100}%"></div>`;const v=document.createElement('span');v.textContent=sc[i];v.style.textAlign='right';r.append(n,tr,v);box.appendChild(r)})}
+
+/* ---------- 점수판 오버레이 ---------- */
+function renderSB(){const box=$('#sbRows');if(!box)return;box.innerHTML='';S.teams.forEach((t,i)=>{const r=document.createElement('div');r.className='sbrow';const inp=document.createElement('input');inp.value=t;inp.id='team-'+i;inp.oninput=()=>{S.teams[i]=inp.value||((i+1)+'조');save();$$('.award .chip[data-t="'+i+'"]').forEach(c=>c.textContent=S.teams[i]);renderFinal()};const m=document.createElement('button');m.className='btn ghost';m.textContent='−1';m.onclick=()=>{S.adj[i]=(S.adj[i]||0)-1;save();renderSB();renderFinal()};const p=document.createElement('button');p.className='btn ghost';p.textContent='+1';p.onclick=()=>{S.adj[i]=(S.adj[i]||0)+1;save();renderSB();renderFinal()};const v=document.createElement('span');v.className='pts';v.textContent=score(i);r.append(inp,m,p,v);box.appendChild(r)})}
+$('#sbAdd').onclick=()=>{if(S.teams.length>=8)return;S.teams.push((S.teams.length+1)+'조');S.adj.push(0);save();renderSB();refreshAwards()};
+$('#sbDel').onclick=()=>{if(S.teams.length<=1)return;const k=S.teams.length-1;S.teams.pop();S.adj.pop();Object.values(S.aw).forEach(a=>{const j=a.indexOf(k);if(j>=0)a.splice(j,1)});save();renderSB();refreshAwards()};
+{let armed=false;$('#sbReset').onclick=()=>{if(!armed){armed=true;$('#sbConfirm').hidden=false;setTimeout(()=>{armed=false;$('#sbConfirm').hidden=true},3000);return}armed=false;$('#sbConfirm').hidden=true;S.aw={};S.adj=S.teams.map(()=>0);save();renderSB();refreshAwards()}}
+
+/* ---------- 덱 엔진 ---------- */
+const slides=$$('.slide'),N=slides.length;let cur=0;
+/* #presenter 로 열린 창 = 발표자 노트 창 (시계, 지금 슬라이드, 다음 슬라이드, 노트) */
+const POP=/presenter/.test(location.hash);
+function renderNext(){const box=$('#nextCanvas'),wrap=$('#nextPrev');if(!box)return;box.innerHTML='';
+ if(!document.body.classList.contains('pres')||cur>=N-1){wrap.hidden=cur>=N-1;return}wrap.hidden=false;
+ const c=slides[cur+1].cloneNode(true);c.removeAttribute('id');c.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));c.querySelectorAll('aside').forEach(a=>a.remove());c.classList.add('on');box.appendChild(c);
+ box.style.transform='scale('+(wrap.clientWidth/1280||0.28)+')'}
+slides.forEach((s,i)=>{const f=document.createElement('div');f.className='foot';f.innerHTML=`<span>섹션 4 · staging과 production 나누기</span><span>${i+1} / ${N}</span>`;const a=s.querySelector('aside.notes');s.insertBefore(f,a)});
+const canvas=$('#canvas'),stage=$('#stage');
+const fit=()=>{const s=Math.min(stage.clientWidth/1280,stage.clientHeight/720);canvas.style.setProperty('--s',Math.max(.1,s))};
+const ro=new ResizeObserver(fit);ro.observe(stage);
+const noteOf=i=>{const a=slides[i].querySelector('aside.notes');const t=a?a.textContent.trim():'';if(!READER)return t;
+ const q=slides[i].querySelector('.quiz');if(q&&!q.dataset.revealed)return '답을 고르거나 채점하면 해설이 나옵니다.';
+ /* 발표자에게만 해당하는 괄호 지시와 문장(조별 진행, 점수, 타이머)은 뺀다 */
+ return t.replace(/\s*\([^)]*(클릭|눌러|누르|보여|켜고|켰다|키로|타이머|상태|강조|시연)[^)]*\)/g,'').split('\n').map(line=>line.split(/(?<=[.!?])\s+/).filter(s=>!/조별|점수|타이머|맞힌 조|발표자가|외치게|부르게|상의하고|답을 모은/.test(s)).join(' ')).filter(Boolean).join('\n').replace(/다시 짚어 주세요/g,'기억해 두세요')};
+function go(i){i=Math.max(0,Math.min(N-1,i));const moved=i!==cur;if(moved)stopTimer();slides[cur].classList.remove('on');cur=i;slides[cur].classList.add('on');
+ if(moved&&!READER){const qz=slides[cur].querySelector('.quiz');if(qz&&!qz.dataset.revealed)startTimer(qz.querySelector('.tleft'))}
+ $('#count').textContent=(cur+1)+' / '+N;$('#bar').style.width=((cur+1)/N*100)+'%';
+ $('#notes').textContent=noteOf(cur);$('#snotes').textContent=noteOf(cur);$('#snow').textContent=(cur+1)+'. '+slides[cur].dataset.title;$('#snext').textContent=cur<N-1?'다음: '+(cur+2)+'. '+slides[cur+1].dataset.title:'마지막 슬라이드';
+ if(!POP){try{history.replaceState(null,'','#slide-'+(cur+1))}catch(e){}}
+ renderNext();if(typeof schedulePop==='function')schedulePop();
+ post({t:'go',i:cur});
+ if(!clockOn&&!clockStarted&&cur>0)clockStart();
+ if(slides[cur].contains($('#finalScore')))renderFinal()}
+const fromHash=()=>{if(POP)return 0;const m=/^#slide-(\d+)$/.exec(location.hash);return m?+m[1]-1:0};
+window.addEventListener('hashchange',()=>{if(POP||!/^#slide-\d+$/.test(location.hash)){if(!POP){try{history.replaceState(null,'','#slide-'+(cur+1))}catch(e){}}return}const i=fromHash();if(i!==cur)go(i)});
+
+/* 시계 */
+let clockOn=false,clockStarted=false,t0=0,acc=0,ci=null;
+const clockShow=()=>{const s=Math.floor((acc+(clockOn?Date.now()-t0:0))/1000);$('#clk').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+function clockStart(){clockOn=true;clockStarted=true;t0=Date.now();ci=setInterval(clockShow,500);$('#clkgo').textContent='멈춤'}
+function clockStop(){acc+=Date.now()-t0;clockOn=false;clearInterval(ci);$('#clkgo').textContent='시작';clockShow()}
+$('#clkgo').onclick=()=>clockOn?clockStop():clockStart();
+$('#clkre').onclick=()=>{if(clockOn)clockStop();acc=0;clockShow()};
+
+/* 툴바와 오버레이 */
+const tog=(cls,btn)=>{const on=document.body.classList.toggle(cls);$(btn).classList.toggle('on',on);setTimeout(()=>{fit();renderNext()},0)};
+/* P: 빈 새 창에 발표자 화면(시계, 지금 슬라이드, 다음 슬라이드, 노트)을 이 창이 직접 그린다.
+   이 창은 청중 화면(전체 화면). 새 창이 막히면 이 창 오른쪽에 노트 */
+let popWin=null,popDoc=null,popMO=null,popIv=null,popT=null;
+const popOK=()=>!!(popWin&&!popWin.closed&&popDoc);
+const cloneSlide=s=>{const c=s.cloneNode(true);c.removeAttribute('id');c.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));c.querySelectorAll('aside').forEach(a=>a.remove());c.classList.add('on');return c};
+const POPCSS=`body{overflow:hidden;background:#15181F}
+#pp *{animation:none!important;transition:none!important}
+#pp{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 380px}
+#ppL{display:flex;flex-direction:column;padding:16px;gap:12px;min-width:0;min-height:0}
+#ppCur{position:relative;flex:1;min-height:0}
+#ppCurC{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;background:var(--bg);box-shadow:0 0 0 3px var(--gate)}
+#ppCurC .slide,#nextCanvas .slide{display:flex}
+#ppBar{display:flex;gap:10px;align-items:center;color:#E4E7EE;flex-wrap:wrap}
+#ppBar button,#ppR .clock button{font-size:14px;font-weight:700;padding:7px 12px;border-radius:8px;border:1px solid #3A3F4B;background:#1F232C;color:#E4E7EE;cursor:pointer}
+#ppCount{font-size:15px;font-weight:700;min-width:64px;text-align:center}
+#ppHint{font-size:13px;color:#8A90A0}
+#ppR{background:#1B1E25;color:#E4E7EE;padding:16px 18px;display:flex;flex-direction:column;gap:12px;border-left:1px solid #3A3F4B;min-height:0}
+#ppR .clock{display:flex;align-items:center;gap:10px;font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
+#ppR .lbl{font-size:13px;color:#8A90A0;font-weight:700}
+#ppNow{font-size:17px;font-weight:700}
+#ppNotes{font-size:18px;line-height:1.7;white-space:pre-line;flex:1;overflow:auto;min-height:120px}
+#ppNext{font-size:15px;color:#B9BFCC;border-top:1px solid #3A3F4B;padding-top:10px}`;
+function renderPop(){if(!popOK())return;const d=popDoc;
+ const box=d.getElementById('ppCurC'),wrap=d.getElementById('ppCur');box.innerHTML='';box.appendChild(d.importNode(cloneSlide(slides[cur]),true));
+ const s=Math.min(wrap.clientWidth/1280,wrap.clientHeight/720)||0.5;box.style.transform='scale('+s+')';box.style.left=Math.max(0,(wrap.clientWidth-1280*s)/2)+'px';
+ const nb=d.getElementById('nextCanvas'),nw=d.getElementById('nextPrev');nb.innerHTML='';nw.hidden=cur>=N-1;
+ if(cur<N-1){nb.appendChild(d.importNode(cloneSlide(slides[cur+1]),true));nb.style.transform='scale('+(nw.clientWidth/1280||0.28)+')'}
+ d.getElementById('ppNotes').textContent=noteOf(cur);d.getElementById('ppNow').textContent=(cur+1)+'. '+slides[cur].dataset.title;
+ d.getElementById('ppNext').textContent=cur<N-1?'다음: '+(cur+2)+'. '+slides[cur+1].dataset.title:'마지막 슬라이드';
+ d.getElementById('ppCount').textContent=(cur+1)+' / '+N;popClock()}
+function popClock(){if(!popOK())return;popDoc.getElementById('ppClk').textContent=$('#clk').textContent;popDoc.getElementById('ppGo').textContent=clockOn?'멈춤':'시작'}
+const schedulePop=()=>{if(!popOK())return;clearTimeout(popT);popT=setTimeout(renderPop,40)};
+function closePop(msg){clearInterval(popIv);if(popMO)popMO.disconnect();popWin=popDoc=popMO=null;if(document.body.classList.contains('aud'))aud();if(msg)toast(msg)}
+function presenter(){if(POP)return;
+ if(document.body.classList.contains('pres')){tog('pres','#bPres');return}
+ if(popOK()){try{popWin.focus()}catch(e){}return}
+ let w=null,d=null;try{w=window.open('','sp-deck-presenter','popup=yes,width=1240,height=780');d=w&&w.document}catch(e){d=null}
+ if(!w||!d){try{w&&w.close()}catch(e){}tog('pres','#bPres');toast('새 창을 열 수 없어 이 창 오른쪽에 발표자 노트를 표시합니다');return}
+ const font=$('link[href*="fonts.googleapis.com/css2"]');
+ d.open();d.write('<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>발표자 노트</title>'+(font?'<link rel="stylesheet" href="'+font.href+'">':'')+'<style>'+$('#deckcss').textContent+POPCSS+'</style></head><body><div id="pp"><div id="ppL"><div id="ppCur"><div id="ppCurC"></div></div><div id="ppBar"><button data-a="prev">←</button><span id="ppCount"></span><button data-a="next">→</button><span id="ppHint">지금 슬라이드를 직접 눌러 퀴즈·장치를 조작하면 청중 화면도 같이 바뀝니다.</span></div></div><div id="ppR"><div class="clock"><span id="ppClk">00:00</span><button data-a="clk" id="ppGo">멈춤</button><button data-a="clkre">초기화</button></div><div><div class="lbl">지금</div><div id="ppNow"></div></div><div class="lbl">발표자 노트</div><div id="ppNotes"></div><div id="ppNext"></div><div id="nextPrev"><div id="nextCanvas"></div></div></div></div></body></html>');d.close();
+ popWin=w;popDoc=d;
+ /* 새 창의 지금 슬라이드를 누르면 같은 자리의 실제 요소를 이 창에서 누른다 */
+ d.getElementById('ppCur').addEventListener('click',e=>{e.preventDefault();const sec=d.querySelector('#ppCurC .slide');let t=e.target;const p=[];while(t&&t!==sec){const par=t.parentElement;if(!par)return;p.unshift([...par.children].indexOf(t));t=par}if(t!==sec)return;let el=slides[cur];for(const k of p){el=el&&el.children[k]}if(el)el.click();schedulePop()});
+ d.getElementById('ppBar').addEventListener('click',e=>{const a=e.target.closest('button')&&e.target.closest('button').dataset.a;if(a==='prev')go(cur-1);if(a==='next')go(cur+1)});
+ d.getElementById('ppR').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.a==='clk'){clockOn?clockStop():clockStart()}if(b.dataset.a==='clkre')$('#clkre').click();popClock()});
+ d.addEventListener('keydown',e=>onKey(e,true));
+ w.addEventListener('resize',schedulePop);
+ popMO=new MutationObserver(schedulePop);popMO.observe(canvas,{subtree:true,childList:true,attributes:true,characterData:true});
+ if(!clockOn)clockStart();
+ if(!document.body.classList.contains('aud'))aud();
+ try{if(!document.fullscreenElement)document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}
+ toast('발표자 노트를 새 창에 열었습니다. 이 창은 청중 화면입니다 (H: 툴바)');
+ setTimeout(renderPop,60);setTimeout(renderPop,600);
+ popIv=setInterval(()=>{if(!popWin||popWin.closed){closePop('발표자 노트 창이 닫혔습니다');return}popClock()},1000)}
+const openOv=id=>{const o=$(id);o.hidden=false;if(id==='#ovSync'){syncStat();return}if(id==='#ovList'){const box=$('#ovItems');box.innerHTML='';slides.forEach((s,i)=>{const b=document.createElement('button');b.className=(i===cur?'cur ':'')+(s.dataset.quiz?'q':'');const n=document.createElement('b');n.textContent=i+1;b.append(n,document.createTextNode(s.dataset.title));b.onclick=()=>{o.hidden=true;go(i)};box.appendChild(b)})}else renderSB()};
+$$('.ov').forEach(o=>{o.addEventListener('click',e=>{if(e.target===o||e.target.closest('[data-close]'))o.hidden=true})});
+$('#prev').onclick=()=>go(cur-1);$('#next').onclick=()=>go(cur+1);
+$('#bNotes').onclick=()=>tog('shownotes','#bNotes');$('#bPres').onclick=presenter;
+$('#bScore').onclick=()=>openOv('#ovScore');$('#bList').onclick=()=>openOv('#ovList');$('#openScore').onclick=()=>openOv('#ovScore');
+const full=()=>{try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}};
+$('#bFull').onclick=full;
+$$('#road tbody tr').forEach(tr=>tr.onclick=()=>{const t=document.getElementById(tr.dataset.go);go(slides.indexOf(t))});
+/* 마우스로 누른 버튼은 포커스를 풀어 스페이스·방향키가 슬라이드 이동에 쓰이게 */
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&e.detail>0)setTimeout(()=>b.blur(),0)});
+function onKey(e,fromPop){const t=e.target;if(t.isContentEditable||/INPUT|TEXTAREA|SELECT/.test(t.tagName))return;if(e.ctrlKey||e.metaKey||e.altKey)return;
+ const ovOpen=$$('.ov').find(o=>!o.hidden);if(e.key==='Escape'){if(ovOpen)ovOpen.hidden=true;return}if(ovOpen)return;
+ const k=e.key;if(fromPop&&/^[nNpPfF]$/.test(k))return;if(READER&&/^[pPsShH]$/.test(k))return;
+ if(['ArrowRight','PageDown',' '].includes(k)){e.preventDefault();go(cur+1)}
+ else if(['ArrowLeft','PageUp'].includes(k)){e.preventDefault();go(cur-1)}
+ else if(k==='Home')go(0);else if(k==='End')go(N-1);
+ else if(k==='n'||k==='N')tog('shownotes','#bNotes');
+ else if(k==='p'||k==='P')presenter();
+ else if(k==='s'||k==='S')openOv('#ovScore');
+ else if(k==='o'||k==='O')openOv('#ovList');
+ else if(k==='f'||k==='F')full();
+ else if(k==='h'||k==='H')aud();
+ else if(/^[a-dA-D]$/.test(k)){const q=slides[cur].querySelector('.quiz[data-q]');if(q){const o=q.querySelectorAll('.opt')[L.indexOf(k.toUpperCase())];if(o)o.click()}}
+}
+document.addEventListener('keydown',e=>onKey(e,false));
+/* 청중 화면: 툴바·노트·발표자 보기 숨기기 */
+let toastT=null;const toast=t=>{const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,2600)};
+function aud(){const on=document.body.classList.toggle('aud');setTimeout(fit,0);if(on)toast('청중 화면: H 키를 다시 누르면 툴바가 돌아옵니다')}
+$('#bAud').onclick=aud;
+/* 퀴즈를 '다시' 누르면 타이머도 처음부터 */
+document.addEventListener('click',e=>{if(READER||!e.target.closest('.rst'))return;const qz=slides[cur].querySelector('.quiz');if(qz&&!qz.dataset.revealed)startTimer(qz.querySelector('.tleft'))});$('#bSync').onclick=()=>openOv('#ovSync');
+
+/* 두 창 동기화 */
+const pathOf=el=>{const p=[];while(el&&el!==canvas){const par=el.parentElement;if(!par)return null;p.unshift([...par.children].indexOf(el));el=par}return el===canvas?p:null};
+const elOf=p=>{let el=canvas;for(const k of p){if(!el)return null;el=el.children[k]}return el||null};
+const applyRemote=fn=>{sync.remote=true;try{fn()}finally{sync.remote=false}};
+const isLinked=()=>Date.now()-sync.last<9000;
+function syncStat(){const linked=isLinked();$('#syncBadge').hidden=!linked;const st=$('#syncStat');if(!st)return;
+ if(!sync.ch){st.textContent='이 브라우저에서는 두 창 연결을 쓸 수 없습니다.';st.style.background='#FBEDEC';st.style.color='var(--bad)';return}
+ st.textContent=linked?'다른 창과 연결되어 있습니다.':'아직 연결된 창이 없습니다. 같은 링크를 새 창에서 열어 보세요.';st.style.background=linked?'#EAF5F0':'#F0F1F4';st.style.color=linked?'var(--good)':'var(--sub)'}
+canvas.addEventListener('click',e=>{if(sync.remote)return;const t=e.target;
+ if(t.closest('.award'))return; /* 점수는 score 메시지로 따로 맞춘다 */
+ if(t.tagName!=='INPUT'&&t.closest('label'))return; /* 라벨 클릭은 뒤따르는 input 클릭만 보낸다 */
+ const p=pathOf(t);if(!p)return;const m={t:'click',p};sync.log.push(m);post(m)},true);
+canvas.addEventListener('input',e=>{if(sync.remote||!e.target.isContentEditable)return;const p=pathOf(e.target);if(!p)return;const m={t:'text',p,v:e.target.textContent};sync.log=sync.log.filter(a=>!(a.t==='text'&&a.p.join()===p.join()));sync.log.push(m);post(m)});
+const replay=a=>{const el=elOf(a.p);if(!el)return;if(a.t==='text')el.textContent=a.v;else el.click()};
+if(sync.ch)sync.ch.onmessage=ev=>{const m=ev.data;if(!m||m.from===sync.id)return;const was=isLinked();sync.last=Date.now();if(!was)syncStat();
+ if(m.t==='go'){if(m.i!==cur)applyRemote(()=>go(m.i))}
+ else if(m.t==='click'||m.t==='text'){sync.log.push(m);applyRemote(()=>replay(m))}
+ else if(m.t==='score'){S=m.S;applyRemote(()=>{refreshAwards();renderSB();renderFinal()})}
+ else if(m.t==='hello'){post({t:'state',to:m.from,i:cur,log:sync.log,S})}
+ else if(m.t==='state'&&m.to===sync.id&&!sync.got){sync.got=true;if(sync.log.length)return;
+  applyRemote(()=>{m.log.forEach(a=>{const el=elOf(a.p);if(a.t==='click'&&el&&el.closest('.tbtn'))return;replay(a)});sync.log=m.log.slice();if(m.S){S=m.S;refreshAwards()}stopTimer();go(m.i)})}
+};
+setInterval(()=>{post({t:'ping'});syncStat()},3000);
+
+if(READER){document.body.classList.add('shownotes');$('#bNotes').classList.add('on');$('#bNotes').textContent='해설 N';
+ const by=$('.byline');by.contentEditable='false';by.textContent='AI 에이전트 과정 · 조별 학습 정리';
+ $('#tools .hint').textContent='←/→ 또는 스페이스로 넘기기 · 퀴즈는 A~D 키로도 고를 수 있습니다';
+ canvas.addEventListener('click',()=>setTimeout(()=>{$('#notes').textContent=noteOf(cur)},60))}
+if(POP){document.body.classList.add('pres','popup');document.title='발표자 노트 · '+document.title;clockStart()}
+new ResizeObserver(()=>renderNext()).observe($('#nextPrev'));
+fit();slides[0].classList.add('on');cur=0;go(fromHash());renderFinal();clockShow();
+sync.ready=true;post({t:'hello'});
+}
+</script>
